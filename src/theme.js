@@ -1,0 +1,28 @@
+export const ThemePreset = {
+  ground: {
+    paper: "#f4ecd8",
+    ridge: "#527c70",
+    mist: "#abc2ad",
+    sun: "#cc5135",
+  },
+  tileMaterial: { wood: "#542e26", jade: "#a2d7bc", gold: "#efbf61" },
+  ink: { text: "#193b36", accent: "#b53722", gold: "#c38b30" },
+  connector: { line: "#344c41", thread: "#e2a73d" },
+  comboAtmosphere: [0.09, 0.18, 0.25, 0.42],
+  particlePalette: [
+    "#337f98",
+    "#e95323",
+    "#5a988b",
+    "#b0833c",
+    "#c86169",
+    "#ce9224",
+    "#248677",
+    "#697d8b",
+    "#d6a329",
+    "#746653",
+    "#80c2d5",
+    "#bf3035",
+    "#392e25",
+  ],
+  lightingRig: { angle: 40, ambient: 0.72 },
+};

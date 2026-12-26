@@ -1,0 +1,8 @@
+node_modules/
+__pycache__/
+.DS_Store
+.evidence/
+# Offline upstream snapshot cache (re-fetched and SHA-256 verified by tools/lexicon.py if absent).
+/tools/vendor/*.json.gz
+.taptap-play/
+.xd-quality/

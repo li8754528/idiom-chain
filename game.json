@@ -1,0 +1,27 @@
+{
+  "title": "成语接龙",
+  "desc": "听尾音，点四字，接出一卷水墨长龙。",
+  "howto": [
+    "首字与上条尾字同音即可，声调不限",
+    "依次点选四字，点印槽撤回",
+    "同调或同字可加分续时，错词、重复或超时即收卷",
+    "方向键选字，空格落印，退格撤回，回车重开"
+  ],
+  "hint": "点四字，接尾音",
+  "tags": ["益智"],
+  "category": "puzzle",
+  "inputs": ["tap", "mouse", "keyboard"],
+  "gamepadKeys": {
+    "a": "Space",
+    "b": "Enter",
+    "x": "KeyZ"
+  },
+  "platforms": ["mobile", "desktop"],
+  "orientation": "any",
+  "cover": "cover.webp",
+  "poster": "#f4ecd8",
+  "mark": "龍",
+  "ai": true,
+  "takeover": "continue",
+  "devModel": "undisclosed"
+}

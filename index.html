@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover"
+    />
+    <title></title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <canvas id="paper"></canvas><canvas id="ink"></canvas>
+    <main id="page" data-feed-anchor>
+      <header>
+        <div id="hud">
+          <span id="brand"></span><b id="score"></b><span id="combo"></span
+          ><b id="clock"></b>
+        </div>
+        <div id="track"><i></i></div>
+      </header>
+      <section id="left">
+        <div id="scene"></div>
+        <button id="strip" data-do="detail">
+          <span
+            ><b id="word"></b> <em id="pinyin"></em
+            ><small id="fresh"></small></span
+          ><span id="meaning"></span>
+        </button>
+      </section>
+      <section id="tray">
+        <div id="cue"></div>
+        <div id="tools">
+          <button id="hint" data-do="hint"></button>
+          <div id="slots"></div>
+          <button id="undo" data-do="undo"></button>
+        </div>
+        <div id="pool"></div>
+      </section>
+    </main>
+    <canvas id="seals"></canvas><canvas id="effects"></canvas>
+    <div id="veil" hidden><article id="panel"></article></div>
+    <script src="xd-i18n.js"></script>
+    <script src="game.js"></script>
+  </body>
+</html>

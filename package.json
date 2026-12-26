@@ -1,0 +1,15 @@
+{
+  "devDependencies": {
+    "esbuild": "^0.28.1",
+    "playwright-core": "^1.62.1",
+    "prettier": "^3.10.3"
+  },
+  "name": "idiom-chain",
+  "type": "module",
+  "scripts": {
+    "build": "python3 tools/lexicon.py && node tools/build.mjs",
+    "test": "node --test --test-timeout=15000 tools/check.test.mjs",
+    "browser": "node tools/browser.mjs"
+  },
+  "private": true
+}
