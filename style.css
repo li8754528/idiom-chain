@@ -60,21 +60,34 @@ main {
 }
 header {
   padding: 0 4px;
+  min-width: 0;
 }
 #hud {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 3px;
+  gap: clamp(3px, 1.2vw, 6px);
   height: 38px;
+  min-width: 0;
   margin-left: 48px;
   font: 600 clamp(12px, 3.5vw, 17px) var(--kai);
   white-space: nowrap;
 }
 #brand {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   letter-spacing: 0.1em;
   font-weight: 800;
   font-size: 1.15em;
+}
+#score,
+#combo,
+#clock {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 #score,
 #clock {
@@ -280,6 +293,9 @@ em {
   backdrop-filter: blur(12px);
   border-block: 5px double #8d613a;
   box-shadow: 0 8px 44px #36231344;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
   animation: unroll 0.28s ease-out;
 }
 @keyframes unroll {
@@ -333,6 +349,62 @@ em {
   min-width: 44px;
   height: 44px;
 }
+.board-tabs {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.board-tabs button {
+  flex: 1;
+  min-height: 44px;
+  padding: 4px 8px;
+  border: 1px solid #946b45;
+  border-radius: 6px;
+  font-weight: bold;
+  font-size: 13px;
+}
+.board-tabs .active {
+  background: var(--red);
+  color: #fff4d4;
+  border-color: var(--red);
+}
+.board-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 4px;
+  border-bottom: 1px solid #9375414a;
+  font-variant-numeric: tabular-nums;
+}
+.board-row.me {
+  background: #af342416;
+  border-radius: 6px;
+}
+.board-rank {
+  min-width: 28px;
+  text-align: center;
+  font-weight: 800;
+  color: var(--red);
+}
+.board-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+.board-meta {
+  flex-shrink: 0;
+  font-size: 13px;
+  color: #5a4029;
+  white-space: nowrap;
+}
+.board-note {
+  font-size: 12px;
+  color: #6c5138;
+  text-align: center;
+}
 nav,
 .filters {
   display: flex;
@@ -342,11 +414,12 @@ nav button,
 .filters button {
   flex: 1;
   min-height: 44px;
-  padding: 5px 10px;
+  padding: 5px 8px;
   border: 1px solid #946b45;
   border-radius: 6px;
   font-weight: bold;
   white-space: nowrap;
+  font-size: clamp(12px, 3.4vw, 15px);
 }
 nav button:last-child,
 .filters .active {
@@ -645,20 +718,52 @@ main.narrow.shallow #tray {
     width: min(98%, 420px);
     min-height: 0;
     max-height: 100%;
-    padding: 3px 6px;
-    gap: 2px;
+    padding: 4px 8px;
+    gap: 3px;
+    border-block-width: 3px;
   }
   #veil #panel h2 {
     font-size: 15px;
+    line-height: 1.2;
   }
   #veil #panel p {
     font-size: 12px;
-  }
-  #veil #panel .list {
-    min-height: 0;
+    line-height: 1.3;
   }
   #veil #panel nav {
     flex-shrink: 0;
+  }
+}
+@media (max-height: 460px) {
+  #veil.report #panel,
+  #veil #panel {
+    min-height: 0;
+    max-height: 100%;
+    padding: 4px 8px;
+    gap: 3px;
+    border-block-width: 3px;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  #veil #panel > * {
+    flex-shrink: 0;
+  }
+  #veil #panel h2 {
+    font-size: 15px;
+    line-height: 1.2;
+  }
+  #veil #panel p {
+    font-size: 12px;
+    line-height: 1.3;
+  }
+  #veil #panel .list {
+    min-height: 84px;
+    flex: 1 0 auto;
+    overflow: visible;
+  }
+  #veil #panel .board-tabs button,
+  #veil #panel nav button {
+    min-height: 44px;
   }
 }
 #strip > span:first-child {

@@ -1,7 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { Round, index, Book, limit, judge } from "../src/engine.js";
+import {
+  Round,
+  index,
+  Book,
+  limit,
+  judge,
+  encodeRank,
+  decodeRank,
+} from "../src/engine.js";
 const json = (p) => JSON.parse(readFileSync(p));
 const core = index(json("dict-core.json")),
   full = index(json("packs/dict-full.json"));
@@ -15,6 +23,23 @@ const stamp = (g, w) => {
   g.pool = [...w];
   g.picks = [];
   for (let i = 0; i < 4; i++) g.tap(i);
+};
+const drainAuto = (g) => {
+  const seq = [];
+  let idx = g.pollAuto(0);
+  if (idx !== null) {
+    seq.push(idx);
+    g.tap(idx, true);
+  }
+  while (g.auto && g.active) {
+    const dt = g.tick(55);
+    const next = g.pollAuto(dt);
+    if (next !== null) {
+      seq.push(next);
+      g.tap(next, true);
+    }
+  }
+  return seq;
 };
 test("graph, stable IDs, full content and semantic groups", () => {
   for (const db of [core, full]) {
@@ -75,7 +100,7 @@ test("three tiers, bonus time, thresholds and clutch", () => {
   }
   assert.deepEqual(
     [0, 4, 5, 14, 15, 34, 35, 45, 55, 85].map(limit),
-    [18, 18, 15, 15, 12, 12, 10, 9, 8, 8],
+    [18, 18, 22.5, 22.5, 18, 18, 15, 13.5, 12, 12],
   );
 });
 test("wrong, unknown, repeated including far ledger, timeout all terminal", () => {
@@ -109,12 +134,13 @@ test("seeded pools, multi-step progression, hints, deadlock reroot", () => {
   for (const db of [core, full]) {
     const g = new Round(db, 9),
       other = new Round(db, 9);
-    g.hint();
-    g.hint();
+    assert.equal(g.hint(), true);
+    assert.equal(g.hint(), false);
     assert.equal(g.hints, 1);
     for (let i = 0; i < 120; i++) {
       assert.deepEqual(g.pool, other.pool);
       assert.equal(g.pool.length, i < 5 ? 8 : 12);
+      assert([0, 1.5, 2.5].includes(g.max - limit(i)));
       assert(!g.used.has(g.main.id) && g.target && g.tail.z === g.main.a);
       assert(
         db.sound.get(g.main.z).filter((x) => !g.used.has(x.id) && x !== g.main)
@@ -133,8 +159,9 @@ test("seeded pools, multi-step progression, hints, deadlock reroot", () => {
           )
       )
         assert(g.legal.some((x) => x.first === g.tail.last));
-      for (const round of [g, other])
-        for (const id of round.target) round.tap(id);
+      if (g.auto) drainAuto(g);
+      else for (const id of g.target) g.tap(id);
+      for (const id of other.target) other.tap(id);
       assert.equal(g.combo, i + 1);
     }
     assert.equal(g.hints, 13);
@@ -180,6 +207,8 @@ test("compact book, previous versions, exact resume and clear", () => {
     b.unlock(i);
     b.star(i);
   }
+  for (let i = 1; i <= 25; i++) b.recordBoard(i, i * 3200, 1700000000000 + i);
+  assert.equal(b.board.length, 20);
   assert.equal(b.stars.length, 200);
   // Synthetic maximal ledger checks the size budget, not resume validity.
   g.chain = full.rows;
@@ -212,12 +241,48 @@ test("locale schemas, placeholders and nonempty values", () => {
       ? (assert(obj.trim() && !obj.includes("�")), obj.match(/\{\w+\}/g) || [])
       : Object.fromEntries(Object.entries(obj).map(([k, v]) => [k, shape(v)]));
   }
-  assert.deepEqual(
-    shape(json("locales/en.json")),
-    shape(json("locales/zh-CN.json")),
-  );
+  const base = shape(json("locales/zh-CN.json"));
+  const enDoc = json("locales/en.json");
+  const flatStrings = (doc) => [
+    doc._meta.title,
+    doc._meta.desc,
+    doc._meta.hint,
+    ...doc._meta.howto,
+    ...Object.values(doc.ui).flatMap((v) => (Array.isArray(v) ? v : [v])),
+  ];
+  const enFlat = flatStrings(enDoc);
+  for (const lang of [
+    "en",
+    "zh-TW",
+    "ja",
+    "ko",
+    "es",
+    "fr",
+    "de",
+    "pt-BR",
+    "ru",
+    "id",
+    "th",
+    "vi",
+    "ar",
+  ]) {
+    const doc = json(`locales/${lang}.json`);
+    assert.deepEqual(shape(doc), base, lang);
+    if (lang !== "en") {
+      assert.equal(
+        doc._meta.howto.filter((line, i) => line === enDoc._meta.howto[i]).length,
+        0,
+        `${lang} has untranslated howto lines`,
+      );
+      const overlap = flatStrings(doc).filter((s, i) => s === enFlat[i]).length;
+      assert(
+        overlap <= 5,
+        `${lang} has too many English-identical strings (${overlap})`,
+      );
+    }
+  }
 });
-test("hint normalizes tone and literal hits through save, then expires; tenth replenishes", () => {
+test("hint auto-completes without crit or bonus, locks manual edits, survives pause, and replenishes at 10", () => {
   for (const [w, match] of [
     ["暴风骤雨", "tone"],
     ["用兵如神", "gold"],
@@ -226,17 +291,40 @@ test("hint normalizes tone and literal hits through save, then expires; tenth re
     if (match === "tone") stamp(g, "涌泉相报");
     g.main = core.word.get(w);
     g.pool = [...w, ..."水火山人"];
-    g.hint();
+    g.tap(5);
+    g.tap(6);
+    assert.equal(g.picks.length, 2);
+    assert.equal(g.hint(), true);
+    assert.equal(g.picks.length, 0);
+    assert.equal(g.hint(), false);
+    assert.equal(g.hints, 1);
     const restored = new Book(new Book().save(g)).restore(core);
+    const points = g.score;
+    const first = g.pollAuto(0);
+    assert.equal(first, 0);
+    g.tap(first, true);
+    assert.equal(g.picks.length, 1);
+    g.tap(5);
+    g.undo();
+    assert.equal(g.picks.length, 1);
+    g.paused = true;
+    assert.equal(g.tick(100), 0);
+    assert.equal(g.pollAuto(100), null);
+    g.paused = false;
+    drainAuto(g);
+    assert.equal(g.tail.w, w);
+    assert.equal(g.fx.match, match);
+    assert.equal(g.fx.kind, "sound");
+    assert.equal(g.score - points, 100);
+    assert.equal(g.max, 18);
+    assert(!g.hinted && !g.noCrit && !g.auto);
+    const rPoints = restored.score;
+    assert(restored.hinted && restored.noCrit && !restored.auto);
+    stamp(restored, w);
+    assert.equal(restored.fx.kind, "sound");
+    assert.equal(restored.score - rPoints, 100);
+    assert.equal(restored.max, 18);
     for (const a of [g, restored]) {
-      const points = a.score;
-      assert(a.hinted && a.noCrit);
-      stamp(a, w);
-      assert.equal(a.fx.match, match);
-      assert.equal(a.fx.kind, "sound");
-      assert.equal(a.score - points, 100);
-      assert.equal(a.max, 18);
-      assert(!a.hinted && !a.noCrit);
       const next = full.sound
         .get(a.tail.z)
         .find((x) => x.first === a.tail.last);
@@ -249,9 +337,88 @@ test("hint normalizes tone and literal hits through save, then expires; tenth re
   const g = new Round(core, 41);
   for (let i = 0; i < 9; i++) for (const id of g.target) g.tap(id);
   const score = g.score;
-  g.hint();
-  for (const id of g.target) g.tap(id);
+  assert.equal(g.hint(), true);
+  drainAuto(g);
   assert.deepEqual([g.combo, g.hints, g.score - score], [10, 2, 100]);
+  g.hints = 0;
+  assert.equal(g.hint(), false);
+});
+test("three-row 1.5x timer transitions and persists accurately", () => {
+  const g = new Round(core, 19);
+  for (let i = 0; i < 5; i++) {
+    assert.equal(g.pool.length, 8);
+    assert([0, 1.5, 2.5].includes(g.max - 18));
+    if (i === 4) {
+      assert.equal(g.hint(), true);
+      drainAuto(g);
+    } else {
+      for (const id of g.target) g.tap(id);
+    }
+  }
+  assert.equal(g.pool.length, 12);
+  assert.equal(g.max, 22.5);
+  assert.equal(g.time, 22.5);
+  const b = new Book();
+  const restored = new Book(b.save(g)).restore(core);
+  assert.equal(restored.max, 22.5);
+  assert.equal(restored.time, 22.5);
+  assert.equal(restored.pool.length, 12);
+});
+test("leaderboard lossless encoding, ordering, playMs pause/demo exclusion and persistence", () => {
+  assert.equal(encodeRank(0, 5000), 0);
+  const fast2 = encodeRank(2, 12300);
+  const slow2 = encodeRank(2, 12400);
+  const slow3 = encodeRank(3, 500000);
+  assert(slow3 > fast2 && fast2 > slow2);
+  assert.deepEqual(decodeRank(fast2), { completed: 2, elapsedDs: 123 });
+  assert.deepEqual(decodeRank(slow3), { completed: 3, elapsedDs: 5000 });
+  assert(encodeRank(3000, 0) < 2147483647);
+
+  const demoRound = new Round(core, 5, [], true);
+  frames(demoRound, 2000);
+  assert.equal(demoRound.playMs, 0);
+  const human = demoRound.takeover();
+  assert.equal(human.playMs, 0);
+  frames(human, 1500);
+  assert.equal(human.playMs, 1500);
+  human.paused = true;
+  frames(human, 3000);
+  assert.equal(human.playMs, 1500);
+  human.paused = false;
+  frames(human, 500);
+  assert.equal(human.playMs, 2000);
+  const b = new Book();
+  const resumed = new Book(b.save(human)).restore(core);
+  assert.equal(resumed.playMs, 2000);
+  frames(resumed, 700);
+  assert.equal(resumed.playMs, 2700);
+
+  const lb = new Book();
+  assert.equal(lb.recordBoard(0, 1000), null);
+  assert.equal(lb.board.length, 0);
+  lb.recordBoard(4, 25000, 1);
+  lb.recordBoard(6, 40000, 2);
+  lb.recordBoard(6, 31200, 3);
+  lb.recordBoard(5, 10000, 4);
+  assert.deepEqual(
+    lb.board.map((x) => [x.completed, x.elapsedDs]),
+    [
+      [6, 312],
+      [6, 400],
+      [5, 100],
+      [4, 250],
+    ],
+  );
+  const reloaded = new Book(lb.save(resumed));
+  assert.deepEqual(
+    reloaded.board.map((x) => [x.completed, x.elapsedDs]),
+    [
+      [6, 312],
+      [6, 400],
+      [5, 100],
+      [4, 250],
+    ],
+  );
 });
 test("long frames cannot consume a replay, double end, or charge background time", () => {
   for (const delay of [700, 2000]) {

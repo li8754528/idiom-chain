@@ -3,7 +3,7 @@
   "desc": "听尾音，点四字，接出一卷水墨长龙。",
   "howto": [
     "首字与上条尾字同音即可，声调不限",
-    "依次点选四字，点印槽撤回",
+    "依次点选四字，点印槽撤回，点墨可直接代成当前成语",
     "同调或同字可加分续时，错词、重复或超时即收卷",
     "方向键选字，空格落印，退格撤回，回车重开"
   ],
@@ -23,5 +23,42 @@
   "mark": "龍",
   "ai": true,
   "takeover": "continue",
-  "devModel": "undisclosed"
+  "leaderboards": [
+    {
+      "id": "classic",
+      "name": "成语接龙榜",
+      "unit": "points",
+      "order": "desc",
+      "rulesVersion": 1,
+      "periods": ["day", "week", "all"],
+      "defaultPeriod": "all",
+      "min": 100000,
+      "max": 300099999
+    }
+  ],
+  "devModel": "Gemini 4 Neon",
+  "modelCredits": [
+    {
+      "model": "GPT-6.3 Astra",
+      "role": "original",
+      "work": "Initial playable MVP, WebGL2 ink-seal renderer, Web Audio and core engine"
+    },
+    {
+      "model": "Gemini 4 Neon",
+      "role": "upgrade",
+      "work": "MIT lexicon migration, perf tuning, auto-complete hint, 3-row timer and leaderboard"
+    }
+  ],
+  "tokenExceptions": [
+    {
+      "model": "GPT-6.3 Astra",
+      "version": "v1",
+      "reason": "no-counter"
+    },
+    {
+      "model": "Gemini 4 Neon",
+      "version": "v1",
+      "reason": "no-counter"
+    }
+  ]
 }

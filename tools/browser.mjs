@@ -38,7 +38,7 @@ try {
         body: '<style>*{margin:0;border:0}iframe{width:100%;height:100%}</style><script>window.msg=[];onmessage=e=>msg.push(e.data)</script><iframe src="index.html?lang=zh-CN"></iframe>',
       });
     if (
-      !/^(index.html|game.js|style.css|xd-i18n.js|locales\/(en|zh-CN).json|dict-core.json|packs\/dict-full.json)$/.test(
+      !/^(index.html|game.js|style.css|xd-i18n.js|xd-play.js|locales\/(en|zh-CN).json|dict-core.json|packs\/dict-full.json)$/.test(
         path,
       )
     )
@@ -111,7 +111,6 @@ try {
   assert.deepEqual(await pool(), before);
   await shot("takeover");
   const click = async (s) => frame().locator(s).first().click();
-  await click("#hint");
   const pick = async (c) =>
     click('#pool button[aria-label="' + c + '"]:not(.picked)');
   await pick("涌");
@@ -247,6 +246,10 @@ try {
   await frame().waitForSelector("#veil.report");
   await shot("report");
   await click(".list div:first-child button");
+  await click('[data-do="board"]');
+  await frame().waitForSelector(".board-row");
+  await shot("board");
+  await click('[data-do="back"]');
   await click('[data-do="book"]');
   await shot("book");
   await page.keyboard.press("Enter");
@@ -288,6 +291,8 @@ try {
     if (n === 4) {
       await page.waitForTimeout(420);
       assert.equal((await pool()).length, 12);
+      const t3 = parseFloat(await time());
+      assert(t3 > 19 && t3 <= 25.1, `expected 3-row 1.5x timer, got ${t3}`);
       await shot("expanded");
       await narrow(12);
       console.log(

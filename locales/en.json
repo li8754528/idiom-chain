@@ -4,7 +4,7 @@
     "desc": "Match the last sound and stamp four characters to grow an ink dragon.",
     "howto": [
       "Start with the last sound, in any tone",
-      "Pick four characters in order. Tap a slot to undo",
+      "Pick four characters in order, tap a slot to undo, or tap Hint to auto-complete",
       "Match tones or characters for extra time. Miss, repeat or run out of time and the round ends",
       "Arrows move, Space selects, Backspace undoes and Enter retries"
     ],
@@ -73,6 +73,23 @@
     "pause": "Paused",
     "slot": "Slot",
     "kept": "Save kept",
-    "loading": "Loading"
+    "loading": "Loading",
+    "hintTip": "Auto-complete current idiom",
+    "autoing": "Auto-stamping…",
+    "board": "Ranks",
+    "boardGlobal": "Global",
+    "boardLocal": "Local",
+    "boardRule": "More idioms first; faster time breaks ties",
+    "boardEmpty": "Complete at least 1 idiom to rank",
+    "boardLocalNote": "More idioms first · faster time breaks ties",
+    "thisRun": "This run: {n} idioms · {t}",
+    "bestRun": "Best: {n} idioms · {t}",
+    "rankEntry": "{n} idioms · {t}",
+    "myRank": "Global rank #{r}",
+    "me": "You",
+    "player": "Player",
+    "currentRun": "This run",
+    "localRecord": "Local #{n}",
+    "elapsed": "{t}"
   }
 }

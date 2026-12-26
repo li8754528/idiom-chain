@@ -1,4 +1,11 @@
-import { Round, index, Book, rewards } from "./engine.js";
+import {
+  Round,
+  index,
+  Book,
+  rewards,
+  encodeRank,
+  decodeRank,
+} from "./engine.js";
 import { Audio } from "./audio.js";
 import { Scene } from "./scene.js";
 const $ = (s) => document.querySelector(s),
@@ -37,10 +44,66 @@ let ghost = -1,
   loadingResume = null,
   packState = "idle",
   packTimer = 0,
-  preserveSlot = false;
+  preserveSlot = false,
+  platform = null,
+  platformRun = null,
+  boardScope = "auto",
+  remoteBoard = null,
+  remoteRank = null,
+  boardReq = 0,
+  lastRunEntry = null;
 const live = () => running && !document.hidden;
 const sync = () => audio.sync(live() && !muted, ai);
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
+const formatSec = (ds) => (ds / 10).toFixed(1) + tr("timer");
+function ensurePlatform() {
+  if (!ready || !host || !window.xdPlay) return null;
+  if (!platform) {
+    try {
+      platform = window.xdPlay.connect({ api: 2 });
+    } catch {
+      return null;
+    }
+  }
+  return platform;
+}
+function cancelPlatformRun() {
+  if (!platformRun) return;
+  const run = platformRun;
+  platformRun = null;
+  run.cancel();
+}
+function beginPlatformRun() {
+  cancelPlatformRun();
+  if (ai || !ready) return;
+  const p = ensurePlatform();
+  if (p) platformRun = p.session.begin({ board: "classic" });
+}
+function loadRemoteBoard() {
+  const p = ensurePlatform();
+  if (!p) return;
+  const req = ++boardReq;
+  p.ready.then(async () => {
+    if (req !== boardReq || popup !== "board") return;
+    if (!p.capabilities.globalBoard) {
+      remoteBoard = { status: "unavailable", players: [] };
+      if (popup === "board") panel("board", false);
+      return;
+    }
+    const [gb, rk] = await Promise.all([
+      p.view.globalBoard({ board: "classic", period: "all", limit: 20 }),
+      p.capabilities.rank
+        ? p.view.rank({ board: "classic", period: "all", scope: "global" })
+        : Promise.resolve(null),
+    ]);
+    if (req !== boardReq) return;
+    remoteBoard = gb;
+    remoteRank = rk;
+    if (gb?.status === "ok" && gb.players.length && boardScope === "auto")
+      boardScope = "platform";
+    if (popup === "board") panel("board", false);
+  });
+}
 function persist() {
   if (!game || ai || loadingResume) return;
   store.slot = book.save(game, preserveSlot);
@@ -112,15 +175,21 @@ function controls() {
   );
   label($("#combo"), game.combo + " " + tr("combo"));
   label($("#undo"), tr("undo"));
+  $("#undo").disabled = !!game.auto || !game.active;
   $("#hint").replaceChildren(tr("hint"), node("small", String(game.hints)));
-  $("#hint").disabled = !game.hints || game.hinted;
+  $("#hint").disabled =
+    !game.hints || game.hinted || !!game.auto || !game.active;
+  $("#hint").ariaLabel = tr("hintTip");
+  $("#hint").title = tr("hintTip");
   const note = loadingResume
     ? "loading"
-    : game.hinted
-      ? "noCrit"
-      : preserveSlot && !ai
-        ? "kept"
-        : "help";
+    : game.auto
+      ? "autoing"
+      : game.hinted
+        ? "noCrit"
+        : preserveSlot && !ai
+          ? "kept"
+          : "help";
   $("#cue").replaceChildren(
     node("b", tr("same", { p: game.tail.last })),
     tr(note),
@@ -185,7 +254,14 @@ function clock() {
   bar.style.transform = "scaleX(" + t / game.max + ")";
   bar.style.background = t <= 3 ? "#c13423" : "";
 }
-function panel(which) {
+function panel(which, refreshBoard = true) {
+  const prevPopup = popup,
+    activeBtn =
+      prevPopup === which
+        ? document.activeElement?.closest("#panel [data-do]")
+        : null,
+    focusDo = activeBtn?.dataset.do,
+    focusI = activeBtn?.dataset.i;
   popup = which;
   game.paused = which === "detail";
   const veil = $("#veil"),
@@ -194,6 +270,18 @@ function panel(which) {
   veil.className = which;
   el.replaceChildren();
   if (!which) return;
+  const restoreFocus = () => {
+    if (!focusDo) return;
+    const sel =
+      focusI !== undefined
+        ? `#panel [data-do="${focusDo}"][data-i="${focusI}"]`
+        : `#panel [data-do="${focusDo}"]`;
+    const target =
+      $(sel) ||
+      $('#panel .board-tabs .active') ||
+      $('#panel nav button');
+    target?.focus({ preventScroll: true });
+  };
   function button(k, title = tr(k), id) {
     const b = node("button", title);
     b.dataset.do = k;
@@ -211,6 +299,89 @@ function panel(which) {
       list,
       node("nav", button("resume")),
     );
+    return;
+  }
+  if (which === "board") {
+    const hasRemote =
+      remoteBoard?.status === "ok" && remoteBoard.players.length > 0;
+    const showRemote =
+      hasRemote && (boardScope === "platform" || boardScope === "auto");
+    el.append(node("h2", tr("board")));
+    const runDs = Math.round(game.playMs / 100);
+    const summaryText =
+      game.phase === "over" && game.combo >= 1
+        ? tr("thisRun", { n: game.combo, t: formatSec(runDs) })
+        : book.board.length
+          ? tr("bestRun", {
+              n: book.board[0].completed,
+              t: formatSec(book.board[0].elapsedDs),
+            })
+          : tr("boardRule");
+    el.append(node("p", summaryText));
+    if (hasRemote) {
+      const tabs = node("div");
+      tabs.className = "board-tabs";
+      const gBtn = button("boardTab", tr("boardGlobal"), 0);
+      const lBtn = button("boardTab", tr("boardLocal"), 1);
+      gBtn.classList.toggle("active", showRemote);
+      lBtn.classList.toggle("active", !showRemote);
+      tabs.append(gBtn, lBtn);
+      el.append(tabs);
+    }
+    const addRow = (rankText, nameText, metaText, isMe) => {
+      const row = node("div");
+      row.className = isMe ? "board-row me" : "board-row";
+      const r = node("span", rankText);
+      r.className = "board-rank";
+      const n = node("span", nameText);
+      n.className = "board-name";
+      const m = node("span", metaText);
+      m.className = "board-meta";
+      row.append(r, n, m);
+      list.append(row);
+    };
+    if (showRemote) {
+      for (const p of remoteBoard.players) {
+        const dec = decodeRank(p.score);
+        if (!dec) continue;
+        addRow(
+          "#" + (p.rank || "-"),
+          p.name || (p.isMe ? tr("me") : tr("player")),
+          tr("rankEntry", { n: dec.completed, t: formatSec(dec.elapsedDs) }),
+          p.isMe,
+        );
+      }
+      if (remoteRank?.status === "ranked" && remoteRank.rank) {
+        const note = node("p", tr("myRank", { r: remoteRank.rank }));
+        note.className = "board-note";
+        el.append(note);
+      }
+    } else {
+      if (!book.board.length) {
+        const empty = node("p", tr("boardEmpty"));
+        empty.className = "board-note";
+        list.append(empty);
+      } else {
+        book.board.forEach((entry, idx) => {
+          const isLast = lastRunEntry && entry === lastRunEntry;
+          addRow(
+            "#" + (idx + 1),
+            isLast ? tr("currentRun") : tr("localRecord", { n: idx + 1 }),
+            tr("rankEntry", {
+              n: entry.completed,
+              t: formatSec(entry.elapsedDs),
+            }),
+            isLast,
+          );
+        });
+      }
+      const note = node("p", tr("boardLocalNote"));
+      note.className = "board-note";
+      el.append(note);
+    }
+    el.append(list, node("nav", button("back"), button("restart")));
+    restoreFocus();
+    if (refreshBoard && host) loadRemoteBoard();
     return;
   }
   const atlas = which === "book",
@@ -246,17 +417,15 @@ function panel(which) {
       filters.append(b);
     }
     el.append(filters);
-  } else
-    el.append(
-      node(
-        "p",
-        [
-          tr(game.reason),
-          tr("status", { n: game.combo, s: game.score }),
-          tr("best") + " " + book.best,
-        ].join(" · "),
-      ),
-    );
+  } else {
+    const parts = [
+      tr(game.reason),
+      tr("status", { n: game.combo, s: game.score }),
+      tr("elapsed", { t: formatSec(Math.round(game.playMs / 100)) }),
+      tr("best") + " " + book.best,
+    ];
+    el.append(node("p", parts.join(" · ")));
+  }
   if (!rows.length) list.textContent = tr("empty");
   for (const x of rows) {
     const marked = book.stars.includes(x.id),
@@ -280,13 +449,16 @@ function panel(which) {
   }
   el.append(
     list,
-    node("nav", button(atlas ? "back" : "book"), button("restart")),
+    atlas
+      ? node("nav", button("back"), button("restart"))
+      : node("nav", button("book"), button("board"), button("restart")),
   );
   if (atlas)
     el.querySelector(".active").scrollIntoView({
       block: "nearest",
       inline: "center",
     });
+  restoreFocus();
 }
 function start(recover = false) {
   last = performance.now();
@@ -299,6 +471,7 @@ function start(recover = false) {
   if (recover) preserveSlot = !!missing;
   else if (!ai && packState !== "failed") preserveSlot = false;
   if (loadingResume && ready && packState === "idle") fetchPack();
+  lastRunEntry = null;
   ghost = focus = -1;
   wait = 55;
   fresh = false;
@@ -306,7 +479,10 @@ function start(recover = false) {
   controls();
   layout();
   clock();
-  if (!ai && !loadingResume) book.unlock(game.tail.id);
+  if (!ai && !loadingResume) {
+    book.unlock(game.tail.id);
+    beginPlatformRun();
+  } else cancelPlatformRun();
 }
 function mode(next, restore = false) {
   if (!ready && !next) resume = restore;
@@ -320,6 +496,7 @@ function mode(next, restore = false) {
   else {
     game = game.takeover();
     if (packState !== "failed") preserveSlot = false;
+    lastRunEntry = null;
     last = performance.now();
     ghost = focus = -1;
     fresh = false;
@@ -328,6 +505,7 @@ function mode(next, restore = false) {
     controls();
     layout();
     book.unlock(game.tail.id);
+    beginPlatformRun();
     clock();
     // Draw the human frame immediately before persisting so first touch paints first.
     scene.draw(game, 0, tr, ghost);
@@ -341,15 +519,16 @@ function advance(now) {
   last = Math.max(last, now);
   return loadingResume || !live() ? 0 : game.tick(delta);
 }
-function tap(i) {
+function tap(i, fromAuto = false) {
+  if (!ai && !fromAuto && game.auto) return;
   // Charge real elapsed time before the fourth character. The break animation
   // must receive its full duration even if input arrived between two frames.
-  if (!ai && game.active) {
+  if (!ai && !fromAuto && game.active) {
     advance(performance.now());
     if (!game.active) return;
   }
   const before = game.picks.length,
-    fx = game.tap(i);
+    fx = game.tap(i, fromAuto);
   if (!fx && before === game.picks.length) return;
   if (fx && rewards[fx.kind]) {
     fresh = !ai && !book.has(fx.x.id);
@@ -399,6 +578,14 @@ function act(el) {
         category = -1;
         panel("book");
         break;
+      case "board":
+        boardScope = "auto";
+        panel("board", true);
+        break;
+      case "boardTab":
+        boardScope = i === 1 ? "local" : "platform";
+        panel("board", false);
+        break;
       case "filter":
         category = i;
         panel("book");
@@ -429,14 +616,23 @@ function act(el) {
     return;
   }
   if (!game.active) return;
+  if (action === "detail") {
+    panel("detail");
+    controls();
+    return;
+  }
+  if (game.auto) return;
   if (action === "tap") return tap(i);
   if (action === "slot") game.undo(i);
   if (action === "undo") game.undo();
   if (action === "hint") {
-    game.hint();
-    persist();
+    if (game.hint()) {
+      const first = game.pollAuto(0);
+      if (first !== null) tap(first, true);
+      persist();
+      return;
+    }
   }
-  if (action === "detail") panel("detail");
   controls();
 }
 addEventListener("click", (e) => act(e.target.closest("[data-do]")));
@@ -461,11 +657,25 @@ addEventListener("keydown", (e) => {
   e.preventDefault();
   if (e.repeat && !delta) return;
   if (popup) {
-    if (key === "Enter")
+    if (key === "Enter") {
       act($('#panel [data-do="restart"]') || $('#panel [data-do="resume"]'));
+      return;
+    }
+    if (["Backspace", "z", "Z"].includes(key)) {
+      act($('#panel [data-do="back"]') || $('#panel [data-do="resume"]'));
+      return;
+    }
+    const navs = [...document.querySelectorAll("#panel nav button, #panel .board-tabs button")];
+    if (delta && navs.length) {
+      const cur = navs.indexOf(document.activeElement);
+      const next = (cur < 0 ? 0 : cur + Math.sign(delta) + navs.length) % navs.length;
+      navs[next].focus();
+    } else if (key === " " && document.activeElement?.closest("#panel [data-do]")) {
+      act(document.activeElement);
+    }
     return;
   }
-  if (!game.active) return;
+  if (!game.active || game.auto) return;
   if (delta) {
     const cols = getComputedStyle($("#pool")).gridTemplateColumns.split(
       " ",
@@ -496,6 +706,10 @@ function update(now) {
   if (!live() || !ready) return;
   const dt = advance(now);
   if (ai) demo(dt);
+  else if (game.auto && game.active) {
+    const next = game.pollAuto(dt);
+    if (next !== null) tap(next, true);
+  }
   if (game.phase === "over" && !popup) {
     if (ai) {
       start();
@@ -503,6 +717,18 @@ function update(now) {
       game.handled = true;
       fresh = false;
       if (game.reason === "timeout") audio.hit(0, "timeout");
+      if (game.combo >= 1) {
+        lastRunEntry = book.recordBoard(game.combo, game.playMs);
+        const rankScore = encodeRank(game.combo, game.playMs);
+        if (platformRun) {
+          const run = platformRun;
+          platformRun = null;
+          run.end({ score: rankScore });
+        }
+      } else {
+        lastRunEntry = null;
+        cancelPlatformRun();
+      }
       persist();
       controls();
       push();
@@ -679,6 +905,7 @@ async function boot() {
   sync();
   schedule();
   send("ready", state());
+  if (!ai && !loadingResume) beginPlatformRun();
   setInterval(() => {
     if (live() && performance.now() - beat > 800) push();
   }, 850);

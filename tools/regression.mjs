@@ -33,7 +33,7 @@ export async function regression(browser) {
     if (path === "packs/dict-full.json" && fail === "json")
       return route.fulfill({ body: "{bad JSON" });
     if (
-      !/^(index\.html|game\.js|style\.css|xd-i18n\.js|locales\/(en|zh-CN)\.json|dict-core\.json|packs\/dict-full\.json)$/.test(
+      !/^(index\.html|game\.js|style\.css|xd-i18n\.js|xd-play\.js|locales\/(en|zh-CN)\.json|dict-core\.json|packs\/dict-full\.json)$/.test(
         path,
       )
     )
@@ -250,7 +250,7 @@ export async function regression(browser) {
             body: '<!doctype html><style>*{margin:0;border:0}iframe{width:100vw;height:100vh}</style><script>window.log=[];onmessage=e=>log.push(e.data)</script><iframe src="index.html?lang=zh-CN"></iframe>',
           });
         if (
-          !/^(index\.html|game\.js|style\.css|xd-i18n\.js|locales\/(en|zh-CN)\.json|dict-core\.json|packs\/dict-full\.json)$/.test(
+          !/^(index\.html|game\.js|style\.css|xd-i18n\.js|xd-play\.js|locales\/(en|zh-CN)\.json|dict-core\.json|packs\/dict-full\.json)$/.test(
             path,
           )
         )
@@ -429,6 +429,325 @@ export async function regression(browser) {
         assert.deepEqual(qaErrors, []);
       } finally {
         await qaPage.close();
+      }
+    }
+    // Feature regression: hint auto-complete + platform/local leaderboard + 0-word exclusion
+    {
+      const fPage = await browser.newPage({
+        locale: "zh-CN",
+        viewport: { width: 390, height: 844 },
+      });
+      fPage.setDefaultTimeout(5000);
+      const fErrors = [];
+      fPage.on("pageerror", (e) => fErrors.push(String(e)));
+      await fPage.route("**/*", (route) => {
+        const u = new URL(route.request().url()),
+          path = u.pathname.slice(1);
+        if (u.origin + "/" !== base) return route.abort();
+        if (path === "host")
+          return route.fulfill({
+            contentType: "text/html; charset=utf-8",
+            body: `<!doctype html><meta charset="utf-8"><style>*{margin:0;border:0}iframe{width:100vw;height:100vh}</style><script>
+              window.log=[];
+              window.ended=[];
+              window.demoEnded=0;
+              onmessage=e=>{
+                const m=e.data;
+                log.push(m);
+                if(m&&m.__g&&m.type==="platform"){
+                  const f=document.querySelector("iframe").contentWindow;
+                  const reply=(data)=>f.postMessage({__h:1,type:"platform",v:1,id:m.id,ok:true,data},"*");
+                  if(m.op==="hello") return reply({capabilities:{boards:true,globalBoard:true,rank:true},leaderboards:[{id:"classic"}]});
+                  if(m.op==="session.begin") return reply({ok:true});
+                  if(m.op==="session.end"){ ended.push(m.data.args[0]); return reply({ok:true}); }
+                  if(m.op==="session.cancel") return reply({ok:true});
+                  if(m.op==="view.globalBoard") return reply({
+                    status:"ok",board:"classic",period:"all",total:2,
+                    players:[
+                      {id:"p1",name:"书圣",rank:1,score:599880,isMe:false},
+                      {id:"p2",name:"我",rank:2,score:ended.at(-1)?.score||199950,isMe:true}
+                    ]
+                  });
+                  if(m.op==="view.rank") return reply({status:"ranked",board:"classic",period:"all",scope:"global",rank:2,score:ended.at(-1)?.score||199950,best:ended.at(-1)?.score||199950,total:2});
+                }
+              };
+            </script><iframe src="index.html?lang=zh-CN"></iframe>`,
+          });
+        if (
+          !/^(index\.html|game\.js|style\.css|xd-i18n\.js|xd-play\.js|locales\/(en|zh-CN)\.json|dict-core\.json|packs\/dict-full\.json)$/.test(
+            path,
+          )
+        )
+          return route.abort();
+        return route.fulfill({ path });
+      });
+      const ff = () => fPage.frames()[1];
+      const fpost = (m) =>
+        fPage.evaluate(
+          (m) =>
+            document
+              .querySelector("iframe")
+              .contentWindow.postMessage({ __h: 1, ...m }, "*"),
+          m,
+        );
+      try {
+        await fPage.goto(base + "host");
+        await fPage.waitForFunction(() => log.some((x) => x.type === "ready"));
+        // Verify no platform message fired before ready.
+        assert(
+          await fPage.evaluate(() => !log.some((x) => x.type === "platform")),
+        );
+        await fpost({ type: "init", mode: "ai", muted: true });
+        await fpost({ type: "run", on: true });
+        await fPage.waitForTimeout(260);
+        // Demo must never submit platform score.
+        assert.equal(await fPage.evaluate(() => ended.length), 0);
+        await fpost({ type: "mode", mode: "human" });
+        await fPage.waitForTimeout(120);
+        // Pick 2 partial chars then trigger hint twice rapidly; must clear partial picks, deduct only 1 hint, auto-complete with +100 no crit.
+        await ff().locator("#pool button").nth(0).click();
+        await ff().locator("#pool button").nth(1).click();
+        await ff().locator("#hint").click();
+        await ff().locator("#hint").click({ force: true }).catch(() => {});
+        await ff().waitForFunction(() =>
+          document.querySelector("#word").textContent.includes("涌泉相报"),
+        );
+        assert.equal(await ff().locator("#hint small").textContent(), "1");
+        assert((await ff().locator("#score").textContent()).includes("100"));
+        assert(
+          await fPage.evaluate(() => !log.some((x) => x.type === "haptic")),
+        );
+        // Use 2nd hint and confirm 0 hints disables #hint.
+        await ff().locator("#hint").click();
+        await ff().waitForFunction(
+          () =>
+            !document.querySelector("#word").textContent.includes("涌泉相报"),
+        );
+        assert.equal(await ff().locator("#hint small").textContent(), "0");
+        assert.equal(await ff().locator("#hint").isDisabled(), true);
+        // Lose intentionally to settle with 2 completed idioms -> single platform end & board render.
+        const badPool = await ff()
+          .locator("#pool button")
+          .evaluateAll((a) => a.map((el) => el.ariaLabel));
+        const tailChar = (await ff().locator("#word").textContent()).slice(-2, -1);
+        const startIdx = badPool.findIndex((c) => c !== tailChar);
+        for (const i of [
+          startIdx,
+          ...Array.from({ length: badPool.length }, (_, k) => k).filter(
+            (k) => k !== startIdx,
+          ),
+        ].slice(0, 4))
+          await ff().locator("#pool button").nth(i).click();
+        await ff().waitForSelector("#veil.report");
+        await fPage.waitForFunction(() => ended.length === 1);
+        const submitted = await fPage.evaluate(() => ended[0].score);
+        assert(submitted >= 200000 && submitted < 300000);
+        await ff().locator('[data-do="board"]').click();
+        await ff().waitForFunction(() =>
+          document.querySelector("#panel").textContent.includes("书圣"),
+        );
+        await fPage.screenshot({ path: ".evidence/board-global.png" });
+        // Verify tab buttons >= 44px and focus preservation across tab switches.
+        const tabHeights = await ff()
+          .locator(".board-tabs button")
+          .evaluateAll((a) => a.map((el) => el.getBoundingClientRect().height));
+        assert(tabHeights.length === 2 && tabHeights.every((h) => h >= 44));
+        await ff().locator(".board-tabs button").nth(1).focus();
+        await ff().locator(".board-tabs button").nth(1).click();
+        await ff().waitForSelector(".board-row.me");
+        const focusedAfterTab = await ff().evaluate(() => ({
+          doAct: document.activeElement?.dataset?.do,
+          i: document.activeElement?.dataset?.i,
+        }));
+        assert.deepEqual(focusedAfterTab, { doAct: "boardTab", i: "1" });
+        // Verify zero overflow and >= 44px targets at both 320x568 portrait and 568x320 landscape.
+        for (const [w, h] of [
+          [320, 568],
+          [568, 320],
+        ]) {
+          await fPage.setViewportSize({ width: w, height: h });
+          await fPage.waitForTimeout(180);
+          const check = await ff().evaluate(({ w, h }) => {
+            const p = document.querySelector("#panel").getBoundingClientRect();
+            const btns = Array.from(
+              document.querySelectorAll("#panel .board-tabs button, #panel nav button"),
+              (el) => el.getBoundingClientRect().height,
+            );
+            return {
+              inside: p.left >= 0 && p.right <= w && p.top >= 0 && p.bottom <= h,
+              minBtn: Math.min(...btns),
+            };
+          }, { w, h });
+          assert(
+            check.inside && check.minBtn >= 44,
+            `board ${w}x${h} failed: ${JSON.stringify(check)}`,
+          );
+        }
+        // Verify 568x320 landscape with real host safe area { top: 52, bottom: 97 }:
+        // .list must remain >= 60px with visible rows, #panel scrollable, and tab/nav buttons >= 44px.
+        await fPage.setViewportSize({ width: 568, height: 320 });
+        await fpost({ type: "safe", safe: { top: 52, bottom: 97, left: 0, right: 0 } });
+        await fPage.waitForTimeout(180);
+        await fPage.screenshot({ path: ".evidence/board-568x320-safe.png" });
+        const safeBoard = await ff().evaluate(() => {
+          const panel = document.querySelector("#panel");
+          const list = document.querySelector("#panel .list");
+          const pRect = panel.getBoundingClientRect();
+          const lRect = list.getBoundingClientRect();
+          const rows = Array.from(
+            list.querySelectorAll(".board-row"),
+            (el) => el.getBoundingClientRect().height,
+          );
+          const tabBtns = Array.from(
+            panel.querySelectorAll(".board-tabs button"),
+            (el) => el.getBoundingClientRect().height,
+          );
+          const navBtns = Array.from(
+            panel.querySelectorAll("nav button"),
+            (el) => el.getBoundingClientRect().height,
+          );
+          const style = getComputedStyle(panel);
+          panel.scrollTop = panel.scrollHeight;
+          const navAfter = panel.querySelector("nav").getBoundingClientRect();
+          panel.scrollTop = 0;
+          return {
+            panelInside:
+              pRect.left >= 0 &&
+              pRect.right <= 568 &&
+              pRect.top >= 52 &&
+              pRect.bottom <= 320 - 97,
+            listHeight: Math.round(lRect.height * 10) / 10,
+            rowCount: rows.length,
+            minRowH: rows.length ? Math.min(...rows) : 0,
+            scrollable:
+              panel.scrollHeight > panel.clientHeight &&
+              (style.overflowY === "auto" || style.overflowY === "scroll"),
+            scrollHeight: panel.scrollHeight,
+            clientHeight: panel.clientHeight,
+            minTabH: tabBtns.length ? Math.min(...tabBtns) : 0,
+            minNavH: navBtns.length ? Math.min(...navBtns) : 0,
+            navReachable: navAfter.bottom <= pRect.bottom + 2,
+          };
+        });
+        assert(
+          safeBoard.panelInside &&
+            safeBoard.listHeight >= 60 &&
+            safeBoard.rowCount > 0 &&
+            safeBoard.minRowH > 0 &&
+            safeBoard.scrollable &&
+            safeBoard.minTabH >= 44 &&
+            safeBoard.minNavH >= 44 &&
+            safeBoard.navReachable,
+          `568x320 safe board failed: ${JSON.stringify(safeBoard)}`,
+        );
+        console.log("board 568x320 safe(52,97) OK", safeBoard);
+        await fpost({ type: "safe", safe: { top: 0, bottom: 0, left: 0, right: 0 } });
+        await fPage.setViewportSize({ width: 390, height: 844 });
+        await fPage.waitForTimeout(120);
+        // Restart and lose at 0 completed -> must NOT submit another platform score.
+        await ff().locator('[data-do="restart"]').click();
+        await ff().waitForSelector("#veil", { state: "hidden" });
+        const p0 = await ff()
+          .locator("#pool button")
+          .evaluateAll((a) => a.map((el) => el.ariaLabel));
+        const w0 = p0.findIndex((c) => !"涌永勇用拥庸咏泳".includes(c));
+        for (const i of [
+          w0,
+          ...Array.from({ length: 8 }, (_, k) => k).filter((k) => k !== w0),
+        ].slice(0, 4))
+          await ff().locator("#pool button").nth(i).click();
+        await ff().waitForSelector("#veil.report");
+        await fPage.waitForTimeout(200);
+        assert.equal(await fPage.evaluate(() => ended.length), 1);
+        assert.deepEqual(fErrors, []);
+        console.log(
+          "hint auto-complete, 0-hint disable, platform+local board, 0-word exclusion OK",
+        );
+      } finally {
+        await fPage.close();
+      }
+    }
+    // 6. Long-locale HUD overflow regression: es ("Cadena de Modismos") at 390x844 and 320x568.
+    {
+      const esPage = await browser.newPage({
+        viewport: { width: 390, height: 844 },
+      });
+      const esErrors = [];
+      esPage.on("pageerror", (e) => esErrors.push(e.message));
+      await esPage.route("**/*", (route) => {
+        const path = new URL(route.request().url()).pathname.slice(1);
+        if (path === "host")
+          return route.fulfill({
+            contentType: "text/html; charset=utf-8",
+            body: `<meta charset="utf-8"><style>html,body,iframe{margin:0;width:100%;height:100%;border:0}</style>
+            <script>
+              window.log=[];
+              onmessage=e=>{if(e.data?.__g) log.push(e.data);};
+            </script><iframe src="index.html?lang=es"></iframe>`,
+          });
+        if (
+          !/^(index\.html|game\.js|style\.css|xd-i18n\.js|xd-play\.js|locales\/[a-zA-Z-]+\.json|dict-core\.json|packs\/dict-full\.json)$/.test(
+            path,
+          )
+        )
+          return route.abort();
+        return route.fulfill({ path });
+      });
+      const esf = () => esPage.frames()[1];
+      const espost = (m) =>
+        esPage.evaluate(
+          (m) =>
+            document
+              .querySelector("iframe")
+              .contentWindow.postMessage({ __h: 1, ...m }, "*"),
+          m,
+        );
+      try {
+        await esPage.goto(base + "host");
+        await esPage.waitForFunction(() => log.some((x) => x.type === "ready"));
+        await espost({ type: "init", mode: "human", muted: true });
+        await espost({ type: "run", on: true });
+        await esPage.waitForTimeout(200);
+        await esPage.screenshot({ path: ".evidence/hud-es-390.png" });
+        for (const [w, h] of [
+          [390, 844],
+          [320, 568],
+        ]) {
+          await esPage.setViewportSize({ width: w, height: h });
+          await esPage.waitForTimeout(160);
+          const hudCheck = await esf().evaluate(({ w }) => {
+            const hud = document.querySelector("#hud").getBoundingClientRect();
+            const brand = document.querySelector("#brand").getBoundingClientRect();
+            const clock = document.querySelector("#clock").getBoundingClientRect();
+            const score = document.querySelector("#score").getBoundingClientRect();
+            const combo = document.querySelector("#combo").getBoundingClientRect();
+            return {
+              brandText: document.querySelector("#brand").textContent,
+              clockText: document.querySelector("#clock").textContent,
+              clockRight: Math.round(clock.right * 10) / 10,
+              clockLeft: Math.round(clock.left * 10) / 10,
+              clockWidth: Math.round(clock.width * 10) / 10,
+              hudRight: Math.round(hud.right * 10) / 10,
+              fitsViewport: clock.left >= 0 && clock.right <= w && clock.width > 0,
+              fitsHud: clock.right <= hud.right + 1,
+              noOverlap:
+                (brand.width === 0 || brand.right <= score.left + 1) &&
+                score.right <= combo.left + 1 &&
+                combo.right <= clock.left + 1,
+            };
+          }, { w });
+          assert(
+            hudCheck.brandText === "Cadena de Modismos" &&
+              hudCheck.fitsViewport &&
+              hudCheck.fitsHud &&
+              hudCheck.noOverlap,
+            `es HUD ${w}x${h} failed: ${JSON.stringify(hudCheck)}`,
+          );
+          if (w === 390) console.log("hud es 390x844 OK", hudCheck);
+        }
+        assert.deepEqual(esErrors, []);
+      } finally {
+        await esPage.close();
       }
     }
     assert.deepEqual(errors, []);

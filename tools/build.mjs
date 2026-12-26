@@ -15,6 +15,7 @@ for (const path of [
   "game.js",
   "style.css",
   "xd-i18n.js",
+  "xd-play.js",
   "locales/zh-CN.json",
   "locales/en.json",
   "dict-core.json",

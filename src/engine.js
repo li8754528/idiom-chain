@@ -46,11 +46,33 @@ function addRows(db, rows) {
 export const limit = (n) =>
   n < 5
     ? 18
-    : n < 15
-      ? 15
-      : n < 35
-        ? 12
-        : Math.max(8, 10 - Math.floor((n - 35) / 10));
+    : (n < 15
+        ? 15
+        : n < 35
+          ? 12
+          : Math.max(8, 10 - Math.floor((n - 35) / 10))) * 1.5;
+export const MAX_ELAPSED_DS = 99999;
+export function encodeRank(completed, playMs) {
+  if (!Number.isInteger(completed) || completed < 1) return 0;
+  const elapsedDs = Math.min(
+    MAX_ELAPSED_DS,
+    Math.max(0, Math.round((Number.isFinite(playMs) ? playMs : 0) / 100)),
+  );
+  return completed * 100000 + (MAX_ELAPSED_DS - elapsedDs);
+}
+export function decodeRank(score) {
+  if (!Number.isInteger(score) || score < 100000) return null;
+  const completed = Math.floor(score / 100000);
+  const elapsedDs = MAX_ELAPSED_DS - (score % 100000);
+  return { completed, elapsedDs };
+}
+export function compareRank(a, b) {
+  return (
+    b.completed - a.completed ||
+    a.elapsedDs - b.elapsedDs ||
+    (a.at || 0) - (b.at || 0)
+  );
+}
 export function judge(tail, x, used) {
   if (!x) return "invalid";
   if (used.has(x.id)) return "repeat";
@@ -97,10 +119,11 @@ export class Round {
     this.used = new Set([0]);
     this.roots = new Set();
     this.tail = this.chain[0];
-    this.score = this.combo = this.elapsed = 0;
+    this.score = this.combo = this.elapsed = this.playMs = 0;
     this.hints = 2;
     this.phase = "play";
     this.picks = [];
+    this.auto = null;
     this.deal();
   }
   async preload(load) {
@@ -221,21 +244,41 @@ export class Round {
     }
     this.pool = pool;
     this.hinted = this.noCrit = false;
+    this.auto = null;
     this.picks = [];
     this.time = this.max = limit(this.n) + bonus;
   }
   hint() {
-    if (!this.active || !this.hints || this.hinted) return;
+    if (!this.active || !this.hints || this.hinted || this.auto) return false;
+    const target = this.target;
+    if (!target || target.length !== 4) return false;
     this.hinted = true;
     this.hints--;
     this.picks = [];
     this.noCrit = true;
+    this.auto = { seq: target, next: 0, wait: 0 };
+    return true;
+  }
+  pollAuto(dt) {
+    if (!this.active || !this.auto) return null;
+    this.auto.wait -= dt;
+    if (this.auto.wait > 0) return null;
+    const idx = this.auto.seq[this.auto.next++];
+    if (this.auto.next >= 4) this.auto = null;
+    else this.auto.wait = 55;
+    return idx;
   }
   undo(i = this.picks.length - 1) {
-    if (this.active && i >= 0) this.picks.splice(i, 1);
+    if (this.active && !this.auto && i >= 0) this.picks.splice(i, 1);
   }
-  tap(i) {
-    if (!this.active || !this.pool[i] || this.picks.includes(i)) return;
+  tap(i, fromAuto = false) {
+    if (
+      !this.active ||
+      (this.auto && !fromAuto) ||
+      !this.pool[i] ||
+      this.picks.includes(i)
+    )
+      return;
     this.picks.push(i);
     if (this.picks.length < 4) return;
     const w = this.picks.map((i) => this.pool[i]).join(""),
@@ -274,6 +317,7 @@ export class Round {
     this.reason = reason;
     this.elapsed = 0;
     this.paused = false;
+    this.auto = null;
   }
   tick(ms) {
     if (this.paused || !Number.isFinite(ms) || ms <= 0) return 0;
@@ -288,13 +332,16 @@ export class Round {
       this.delay -= ms;
       if (this.delay <= 0) this.end(this.fx.kind);
     } else if (this.phase === "play") {
-      const slow = this.fx?.clutch
-        ? Math.min(ms, Math.max(0, 120 + ms - this.fx.age))
-        : 0;
-      this.time = Math.max(0, this.time - (ms - 0.65 * slow) / 1000);
-      if (this.time <= 1e-8) {
-        this.time = 0;
-        this.end("timeout");
+      if (!this.demo) this.playMs += ms;
+      if (!this.auto) {
+        const slow = this.fx?.clutch
+          ? Math.min(ms, Math.max(0, 120 + ms - this.fx.age))
+          : 0;
+        this.time = Math.max(0, this.time - (ms - 0.65 * slow) / 1000);
+        if (this.time <= 1e-8) {
+          this.time = 0;
+          this.end("timeout");
+        }
       }
     } else this.elapsed += ms;
     return ms;
@@ -304,8 +351,9 @@ export class Round {
       return new Round(this.pending || this.db, this.seed, this.stars);
     this.demo = false;
     this.picks = [];
-    this.score = this.combo = 0;
+    this.score = this.combo = this.playMs = 0;
     this.fx = null;
+    this.auto = null;
     this.time = this.max = limit(this.n);
     this.hints = 2;
     this.hinted = this.noCrit = false;
@@ -338,6 +386,7 @@ function parseSlot(s) {
     seed: 0,
     combo: 0,
     score: uint(s.combo) ? s.combo * 100 : 0,
+    playMs: 0,
     hinted: false,
     tail: ids.at(-1),
     max: limit(n),
@@ -348,7 +397,7 @@ function parseSlot(s) {
     slot.combo = Math.min(n, Math.floor(s.score / 100));
   if (s.max === undefined && Number.isFinite(s.time) && s.time > limit(n))
     slot.max = limit(n) + (s.time <= limit(n) + 1.5 ? 1.5 : 2.5);
-  const { combo, score, hinted, max, tail, pool, main, seed } = slot;
+  const { combo, score, hinted, max, tail, pool, main, seed, playMs } = slot;
   if (slot.hints === undefined)
     slot.hints = 2 + Math.floor(combo / 10) - (hinted ? 1 : 0);
   if (slot.time === undefined) slot.time = max;
@@ -359,6 +408,7 @@ function parseSlot(s) {
     !uint(score, combo * 200) ||
     score < combo * 100 ||
     score % 50 !== 0 ||
+    !uint(playMs, 86400000) ||
     typeof hinted !== "boolean" ||
     (s.noCrit !== undefined && typeof s.noCrit !== "boolean") ||
     !uint(slot.hints, 2 + Math.floor(combo / 10)) ||
@@ -405,7 +455,48 @@ export class Book {
     this.stars = Array.isArray(data?.starredIds)
       ? [...new Set(data.starredIds.filter((id) => uint(id)))].slice(-200)
       : [];
+    this.board = Array.isArray(data?.board)
+      ? data.board
+          .map((row) => {
+            if (
+              !Array.isArray(row) ||
+              row.length < 2 ||
+              !uint(row[0], 4096) ||
+              row[0] < 1 ||
+              !uint(row[1], MAX_ELAPSED_DS)
+            )
+              return null;
+            const at =
+              Number.isSafeInteger(row[2]) && row[2] >= 0 ? row[2] : 0;
+            return {
+              completed: row[0],
+              elapsedDs: row[1],
+              at,
+              score: encodeRank(row[0], row[1] * 100),
+            };
+          })
+          .filter(Boolean)
+          .sort(compareRank)
+          .slice(0, 20)
+      : [];
     this.slot = data?.resumeSlot;
+  }
+  recordBoard(completed, playMs, at = Date.now()) {
+    if (!Number.isInteger(completed) || completed < 1) return null;
+    const elapsedDs = Math.min(
+      MAX_ELAPSED_DS,
+      Math.max(0, Math.round((Number.isFinite(playMs) ? playMs : 0) / 100)),
+    );
+    const entry = {
+      completed,
+      elapsedDs,
+      at: Number.isSafeInteger(at) && at >= 0 ? at : 0,
+      score: encodeRank(completed, elapsedDs * 100),
+    };
+    this.board.push(entry);
+    this.board.sort(compareRank);
+    if (this.board.length > 20) this.board.length = 20;
+    return entry;
   }
   has(i) {
     return !!(this.bits[i >> 3] & (1 << (i & 7)));
@@ -434,6 +525,7 @@ export class Book {
               seed: g.seed,
               score: g.score,
               combo: g.combo,
+              playMs: Math.round(g.playMs),
               hints: g.hints,
               time: g.time,
               max: g.max,
@@ -449,6 +541,7 @@ export class Book {
       best: this.best,
       unlockedBits: encode(this.bits),
       starredIds: this.stars,
+      board: this.board.map((x) => [x.completed, x.elapsedDs, x.at]),
       resumeSlot: this.slot,
     });
   }
@@ -474,7 +567,15 @@ export class Book {
           indices(s.pool, main.w)
         ) {
           const g = new Round(db, s.seed, this.stars);
-          for (const k of ["hints", "score", "combo", "time", "max", "hinted"])
+          for (const k of [
+            "hints",
+            "score",
+            "combo",
+            "playMs",
+            "time",
+            "max",
+            "hinted",
+          ])
             g[k] = s[k];
           return Object.assign(g, {
             chain,
@@ -484,6 +585,7 @@ export class Book {
             main,
             pool: s.pool.slice(),
             noCrit: s.hinted,
+            auto: null,
           });
         }
       }
