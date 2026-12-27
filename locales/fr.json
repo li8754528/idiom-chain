@@ -3,10 +3,10 @@
     "title": "Chaîne d'Idiomes",
     "desc": "Reliez le dernier son et tamponnez quatre caractères sur un dragon d'encre.",
     "howto": [
-      "Commencez par le dernier son de l’expression précédente, quel que soit le ton.",
-      "Touchez quatre caractères dans l’ordre, puis une case pour annuler si besoin. Flèches pour naviguer, Espace pour valider, Retour arrière pour annuler et Entrée pour les modes ou pour rejouer.",
-      "En mode Classique chronométré, Aide complète la réponse. Un ton ou caractère identique rapporte des points et du temps. En cas d’erreur, de répétition ou de temps écoulé, un exemple apparaît.",
-      "En haut, touchez le mode pour activer ou couper la musique et les effets ou vous entraîner sans limite de temps. Touchez Aide pour voir une réponse, puis à nouveau pour la saisir."
+      "Reprenez le dernier son de l’expression précédente, quel que soit le ton.",
+      "Touchez quatre caractères dans l’ordre. Une case annule, Aide complète.",
+      "En classique, même ton ou signe rapporte points et temps. Un exemple en cas d’échec.",
+      "En haut, son et entraînement sans chrono. Aide révèle la réponse puis la saisit."
     ],
     "hint": "Reliez le dernier son",
     "tags": [

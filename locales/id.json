@@ -4,9 +4,9 @@
     "desc": "Cocokkan bunyi akhir dan cap empat aksara membentuk naga tinta.",
     "howto": [
       "Awali dengan bunyi terakhir idiom sebelumnya. Nadanya bebas.",
-      "Ketuk empat aksara secara berurutan. Ketuk kotak untuk membatalkan. Gunakan panah untuk bergerak, Spasi untuk memilih, Backspace untuk membatalkan dan Enter untuk membuka mode atau mengulang.",
-      "Mode Klasik dibatasi waktu. Bantu mengisi jawaban otomatis. Nada atau aksara yang sama memberi poin dan waktu ekstra. Jika salah, mengulang, atau kehabisan waktu, kamu akan melihat contoh jawaban.",
-      "Ketuk mode di atas untuk menyalakan atau mematikan musik dan efek suara atau berlatih tanpa batas waktu. Saat latihan, ketuk Bantu untuk melihat jawaban dan ketuk lagi untuk mengisinya."
+      "Ketuk empat aksara berurutan. Ketuk kotak untuk batal atau Bantu untuk mengisi.",
+      "Di Klasik, nada atau aksara sama memberi poin dan waktu. Saat kalah, lihat contoh.",
+      "Di atas, atur suara atau berlatih tanpa batas waktu. Bantu menampilkan lalu mengisi."
     ],
     "hint": "Cocokkan bunyi akhir",
     "tags": [

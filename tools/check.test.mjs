@@ -235,20 +235,41 @@ test("compact book, previous versions, exact resume and clear", () => {
   g.end("timeout");
   assert.equal(JSON.parse(b.save(g)).resumeSlot, null);
 });
-test("TapTap Play howto has 2–4 nonempty strings in the manifest and every locale", () => {
-  function check(lines, path) {
+// Count code points, not UTF-16 units. Plain digits and Latin letters cost one.
+const wide = /[\p{Script=Han}\p{Script=Hangul}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Bopomofo}\u3000-\u303f\u30fc\ufe10-\ufe19\ufe30-\ufe4f\uff01-\uff60\uffe0-\uffe6\p{Emoji_Presentation}\p{Extended_Pictographic}]/u;
+const howtoWidth = (text) =>
+  [...text].reduce((sum, char) => sum + (wide.test(char) ? 3 : 1), 0);
+
+test("TapTap Play weighted width counts CJK, full-width symbols and emoji", () => {
+  assert.equal(howtoWidth("字あ한，！🎵"), 18);
+  assert.equal(howtoWidth("Az 1!?é"), 7);
+  assert.equal(howtoWidth("字".repeat(30)), 90);
+  assert.equal(howtoWidth("字".repeat(30) + "a"), 91);
+});
+
+test("TapTap Play metadata and 2–4 howto lines within width 90", () => {
+  function check(meta, path) {
+    for (const key of ["title", "desc", "hint"])
+      assert(typeof meta[key] === "string" && meta[key].trim(), path + "." + key);
+    const lines = meta.howto;
     assert(Array.isArray(lines), path);
     assert(lines.length >= 2 && lines.length <= 4, path);
-    for (const line of lines)
-      assert(typeof line === "string" && line.trim().length > 0, path);
+    const widths = lines.map((line, i) => {
+      const label = path + ".howto[" + i + "]";
+      assert(typeof line === "string" && line.trim(), label);
+      const width = howtoWidth(line);
+      assert(width <= 90, label + " width " + width + " exceeds 90");
+      return width;
+    });
+    console.log(path, widths.join("/"), "max", Math.max(...widths));
   }
-  const howto = json("game.json").howto;
-  check(howto, "game.json");
+  const game = json("game.json");
+  check(game, "game.json");
   for (const name of readdirSync("locales").filter((s) => s.endsWith(".json"))) {
     const path = "locales/" + name;
-    check(json(path)._meta.howto, path);
+    check(json(path)._meta, path);
   }
-  assert.deepEqual(howto, json("locales/zh-CN.json")._meta.howto);
+  assert.deepEqual(game.howto, json("locales/zh-CN.json")._meta.howto);
 });
 test("locale schemas, placeholders and nonempty values", () => {
   function shape(obj) {

@@ -3,10 +3,10 @@
     "title": "Cadena de Modismos",
     "desc": "Enlaza el último sonido y sella cuatro caracteres en un dragón de tinta.",
     "howto": [
-      "Empieza con el sonido final del modismo anterior, sin importar el tono.",
-      "Toca cuatro caracteres en orden y una casilla para deshacer. Usa las flechas para moverte, Espacio para elegir, Retroceso para deshacer y Enter para ver modos o reiniciar.",
-      "En Clásico hay tiempo límite y Pista completa la respuesta. Igualar el tono o el carácter suma puntos y tiempo. Al fallar, repetir o agotar el tiempo, verás un ejemplo.",
-      "En la pestaña superior puedes activar o desactivar la música y los efectos o practicar sin límite de tiempo. Toca Pista una vez para ver la respuesta y otra para completarla."
+      "Empieza con el último sonido del modismo anterior. El tono es libre.",
+      "Toca cuatro caracteres en orden. Una casilla deshace y Pista completa.",
+      "En Clásico, igualar tono o carácter suma puntos y tiempo. Al perder verás un ejemplo.",
+      "Arriba, ajusta el sonido o practica sin reloj. Pista revela y otro toque completa."
     ],
     "hint": "Enlaza el último sonido",
     "tags": [

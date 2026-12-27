@@ -4,9 +4,9 @@
     "desc": "Combine o som final e carimbe quatro caracteres no dragão de tinta.",
     "howto": [
       "Comece com o som final da expressão anterior, em qualquer tom.",
-      "Toque em quatro caracteres em ordem e em uma casa para desfazer. Use as setas para mover, Espaço para escolher, Backspace para desfazer e Enter para abrir os modos ou reiniciar.",
-      "No Clássico há limite de tempo e a Dica completa a resposta. Acertar o tom ou o caractere dá pontos e tempo extras. Ao errar, repetir ou ficar sem tempo, você verá um exemplo.",
-      "Na aba de modo no topo, ligue ou desligue a música e os efeitos ou pratique sem limite de tempo. Na prática, toque em Dica para ver uma resposta e de novo para preenchê-la."
+      "Toque em quatro caracteres em ordem. A casa desfaz e a Dica completa.",
+      "No clássico, tom ou caractere igual dá pontos e tempo. Ao perder, veja um exemplo.",
+      "No topo, ajuste o som ou treine sem relógio. Dica revela, outro toque completa."
     ],
     "hint": "Combine o som final",
     "tags": [

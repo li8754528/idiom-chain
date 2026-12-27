@@ -3,10 +3,10 @@
     "title": "Idiom Chain",
     "desc": "Match the last sound and stamp four characters to grow an ink dragon.",
     "howto": [
-      "Match the first character to the previous idiom’s last sound. Any tone works.",
-      "Tap four characters in order. Tap a slot to undo. Use arrows to move, Space to select, Backspace to undo and Enter for modes or restart.",
-      "Classic is timed. Hint fills the answer. Match the tone or character for extra points and time. A miss, repeat or timeout ends the round with an example.",
-      "Use the top mode tab to toggle music and effects or practice without a timer. In practice, tap Hint to reveal an answer, then again to fill it."
+      "Start with the last sound of the previous idiom. Any tone works.",
+      "Tap four characters in order. Tap a slot to undo or Hint to fill.",
+      "Classic gives points and time for matching tone or character. Losses show an example.",
+      "Top bar for audio and untimed practice. Tap Hint to reveal, then again to fill."
     ],
     "hint": "Match the last sound",
     "tags": ["Puzzle"]
