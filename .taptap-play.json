@@ -1,1 +1,19 @@
-{"ignore":["*.md","LICENSE","LICENSE.txt","node_modules/**","src/**","tools/**","docs/**",".evidence/**","package*.json",".gitignore"]}
+{
+  "api": "https://play.taptap.com/api/xd/",
+  "game": "u-ftxpc4qsvt",
+  "code": "y4p4et",
+  "url": "https://play.taptap.com/g/y4p4et-idiom-chain",
+  "base": "c21740233b3a7c33e3ff",
+  "ignore": [
+    "*.md",
+    "LICENSE",
+    "LICENSE.txt",
+    "node_modules/**",
+    "src/**",
+    "tools/**",
+    "docs/**",
+    ".evidence/**",
+    "package*.json",
+    ".gitignore"
+  ]
+}
