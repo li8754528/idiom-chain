@@ -801,6 +801,7 @@ test("a delayed AudioContext unlock cannot start a muted, hidden or demo bed", a
   });
   a.sync(true, false, true, false, prefs, false);
   assert.equal(a.ctx, undefined);
+  a.gestureSeen = true;
   a.sync(true, false, true, false, prefs, true);
   a.sync(false, false, true, false, prefs, true);
   finish();
@@ -811,4 +812,183 @@ test("a delayed AudioContext unlock cannot start a muted, hidden or demo bed", a
   globalThis.document.hidden = true;
   a.sync(true, false, true, false, prefs, true);
   assert(!a.bg);
+});
+test("ambient-only early unlock waits for an activated, visible human session", async (t) => {
+  const { Audio } = await import("../src/audio.js");
+  const a = new Audio(),
+    prefs = { sfx: false, ambience: true };
+  const activation = { hasBeenActive: false };
+  const original = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: { userActivation: activation },
+  });
+  globalThis.document = { hidden: false };
+  let contexts = 0;
+  globalThis.AudioContext = class {
+    constructor() {
+      contexts++;
+    }
+    state = "suspended";
+    async resume() {}
+  };
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "navigator", original);
+    else delete globalThis.navigator;
+    delete globalThis.AudioContext;
+    delete globalThis.document;
+  });
+  a.sync(true, true, true, false, prefs, true);
+  assert.equal(a.unlocked, true);
+  a.sync(true, false, true, false, prefs, false);
+  assert.equal(contexts, 0);
+  delete navigator.userActivation;
+  a.sync(true, false, true, false, prefs, true);
+  assert.equal(contexts, 0);
+  navigator.userActivation = activation;
+  activation.hasBeenActive = true;
+  a.sync(true, true, true, false, prefs, true);
+  a.sync(false, false, true, false, prefs, true);
+  document.hidden = true;
+  a.sync(true, false, true, false, prefs, true);
+  document.hidden = false;
+  a.sync(true, false, false, false, prefs, false);
+  assert.equal(contexts, 0);
+  a.sync(true, false, true, false, prefs, false);
+  await a.resuming;
+  assert.equal(contexts, 1);
+  assert(a.want && !a.on && !a.bg);
+});
+test("repeated stops tolerate ended oscillators and release the fading graph once", async () => {
+  const { Audio } = await import("../src/audio.js");
+  const a = new Audio(),
+    times = [],
+    prefs = { sfx: true, ambience: true };
+  const source = () => ({
+    disconnect() {
+      this.detached = true;
+    },
+    stop(t) {
+      times.push(t);
+      throw new Error("already stopped");
+    },
+  });
+  const lfo = source(),
+    pad = source(),
+    fx = source();
+  const gain = {
+    value: 1,
+    cancelScheduledValues() {},
+    setValueAtTime() {},
+    linearRampToValueAtTime(v, t) {
+      assert.equal(v, 0.0001);
+      assert.equal(t, 1.2);
+    },
+  };
+  const bg = (a.bg = {
+    lfo,
+    bgmGain: { gain },
+    sources: new Set([lfo, pad]),
+    nodes: new Set([lfo, pad]),
+  });
+  a.ctx = { state: "running", currentTime: 1 };
+  a.nodes.add(fx);
+  for (let i = 0; i < 20; i++) a.sync(false, false, false, false, prefs, false);
+  assert.deepEqual(times, [0, 1.2, 1.2]);
+  assert(bg.stopping && fx.detached && pad.detached && lfo.detached);
+  assert.equal(a.nodes.size, 0);
+  assert.equal(a.bg, null);
+  lfo.onended();
+  lfo.onended();
+  assert.equal(a.bg, null);
+});
+test("gesture unlock re-enters ctx.resume() after a stalled non-gesture resume", async (t) => {
+  const { Audio } = await import("../src/audio.js");
+  const a = new Audio(),
+    prefs = { sfx: true, ambience: true };
+  let resumeCalls = 0,
+    resolveSecond,
+    staleResolve;
+  const param = (value = 0) => ({
+    value,
+    setValueAtTime() {},
+    linearRampToValueAtTime() {},
+    exponentialRampToValueAtTime() {},
+    cancelScheduledValues() {},
+  });
+  globalThis.document = { hidden: false };
+  globalThis.AudioContext = class {
+    state = "suspended";
+    currentTime = 0;
+    destination = {};
+    resume() {
+      resumeCalls++;
+      if (resumeCalls === 1)
+        return new Promise((r) => {
+          staleResolve = r;
+        });
+      return new Promise((r) => {
+        resolveSecond = () => {
+          this.state = "running";
+          r();
+        };
+      });
+    }
+    createGain() {
+      return { gain: param(1), connect() {}, disconnect() {} };
+    }
+    createBiquadFilter() {
+      return {
+        type: "",
+        Q: { value: 0 },
+        frequency: param(0),
+        connect() {},
+        disconnect() {},
+      };
+    }
+    createOscillator() {
+      return {
+        type: "",
+        frequency: param(0),
+        detune: { value: 0 },
+        connect() {},
+        disconnect() {},
+        start() {},
+        stop() {},
+      };
+    }
+  };
+  t.after(() => {
+    clearTimeout(a.bg?.timer);
+    clearTimeout(a.bg?.cleanup);
+    delete globalThis.document;
+    delete globalThis.AudioContext;
+  });
+  a.gestureSeen = true;
+  a.unlocked = true;
+  // Simulate returning from background: non-gesture sync triggers a resume() that stalls.
+  a.sync(true, false, true, false, prefs, false);
+  assert.equal(resumeCalls, 1);
+  assert(a.resuming);
+  assert.equal(a.bg, undefined);
+  // Repeated non-gesture sync must not spam resume().
+  a.sync(true, false, true, false, prefs, false);
+  assert.equal(resumeCalls, 1);
+  // User gesture (unlock=true) must re-enter ctx.resume() even while prior promise is pending.
+  a.sync(true, false, true, false, prefs, true);
+  assert.equal(resumeCalls, 2);
+  const currentResuming = a.resuming;
+  // If the earlier stalled resume resolves now, it must not clear the active gesture resume.
+  staleResolve();
+  await Promise.resolve();
+  assert.equal(a.resuming, currentResuming);
+  assert.equal(a.bg, undefined);
+  // Gesture resume succeeds -> state becomes running, BGM and SFX recover.
+  resolveSecond();
+  await currentResuming;
+  assert.equal(a.resuming, null);
+  assert.equal(a.ctx.state, "running");
+  assert(a.bg && !a.bg.stopping);
+  a.hit(0, "sound");
+  assert(a.nodes.size > 0);
 });

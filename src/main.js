@@ -55,9 +55,9 @@ let ghost = -1,
 const live = () => running && !document.hidden;
 const sync = (unlock = false) =>
   audio.sync(
-    live() && !muted,
+    live() && !muted && !popup,
     ai,
-    (game?.active || game?.phase === "retry") && !popup && !loadingResume,
+    (game?.active || game?.phase === "retry") && !loadingResume,
     !!game?.practice,
     book.audioPrefs,
     unlock,
@@ -319,6 +319,8 @@ function panel(which, refreshBoard = true) {
     el = $("#panel");
   veil.hidden = !which;
   veil.className = which;
+  const filterOffset =
+    which === "book" && el.querySelector(".filters")?.scrollLeft;
   el.replaceChildren();
   if (!which) {
     return;
@@ -507,7 +509,6 @@ function panel(which, refreshBoard = true) {
   if (atlas || game.practice) el.append(heading);
   else {
     const train = button("practice", tr("tryPractice"));
-    if (train.textContent.length > 7) train.className = "long";
     const title = node("div", heading, train);
     title.className = "report-title";
     el.append(title);
@@ -578,7 +579,7 @@ function panel(which, refreshBoard = true) {
         detail = node("span", x.d + " · " + tr("source") + " · " + x.s);
       card.className = "miss-card";
       row.className = "echo";
-      pair.dir = word.dir = "ltr";
+      pair.dir = word.dir = detail.dir = "ltr";
       seal.className = match;
       word.className = "answer";
       brief.className = "brief";
@@ -623,11 +624,19 @@ function panel(which, refreshBoard = true) {
         ? node("nav", button("back"), button("restart"))
         : node("nav", button("book"), button("board"), button("restart")),
   );
-  if (atlas)
-    el.querySelector(".active").scrollIntoView({
+  if (atlas) {
+    // Center from the current position, including negative RTL offsets.
+    const filtersEl = el.querySelector(".filters");
+    if (filterOffset && filtersEl) {
+      filtersEl.style.scrollBehavior = "auto";
+      filtersEl.scrollLeft = filterOffset;
+      filtersEl.style.scrollBehavior = "";
+    }
+    el.querySelector(".active")?.scrollIntoView({
       block: "nearest",
       inline: "center",
     });
+  }
   restoreFocus();
 }
 function start(recover = false, practice = false) {
@@ -679,7 +688,7 @@ function mode(next, restore = false) {
   if (ai === next) return;
   if (!ai) persist();
   ai = next;
-  sync();
+  sync(!ai && audio.activated);
   if (!ready) return;
   if (ai) {
     parked = null;
@@ -862,6 +871,15 @@ function act(el) {
   }
   controls();
 }
+function unlockAudio(event) {
+  if (!event.isTrusted) return;
+  audio.gestureSeen = true;
+  if (ai || !live() || muted) return;
+  if (!audio.unlocked || audio.ctx?.state !== "running") sync(true);
+}
+// Touch activation can arrive on pointerup instead of pointerdown.
+for (const event of ["pointerdown", "pointerup", "keydown"])
+  window.addEventListener(event, unlockAudio, true);
 addEventListener("click", (e) => act(e.target.closest("[data-do]")));
 for (const event of ["contextmenu", "dragstart", "selectstart"])
   addEventListener(event, (e) => e.preventDefault());
