@@ -53,11 +53,22 @@ let ghost = -1,
   boardReq = 0,
   lastRunEntry = null;
 const live = () => running && !document.hidden;
-const sync = () => audio.sync(live() && !muted, ai);
+const sync = (unlock = false) =>
+  audio.sync(
+    live() && !muted,
+    ai,
+    (game?.active || game?.phase === "retry") && !popup && !loadingResume,
+    !!game?.practice,
+    book.audioPrefs,
+    unlock,
+  );
+let parked = null,
+  missExpanded = false;
+const practiceCount = () => tr("practiced", { n: game.n });
 const seed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 const formatSec = (ds) => (ds / 10).toFixed(1) + tr("timer");
 function ensurePlatform() {
-  if (!ready || !host || !window.xdPlay) return null;
+  if (!ready || game.practice || !host || !window.xdPlay) return null;
   if (!platform) {
     try {
       platform = window.xdPlay.connect({ api: 2 });
@@ -75,7 +86,7 @@ function cancelPlatformRun() {
 }
 function beginPlatformRun() {
   cancelPlatformRun();
-  if (ai || !ready) return;
+  if (ai || game.practice || !ready) return;
   const p = ensurePlatform();
   if (p) platformRun = p.session.begin({ board: "classic" });
 }
@@ -105,11 +116,14 @@ function loadRemoteBoard() {
   });
 }
 function persist() {
-  if (!game || ai || loadingResume) return;
+  if (!game || game.practice || ai || loadingResume) return;
   store.slot = book.save(game, preserveSlot);
   if (book.slot)
     store["xd.resume.v1"] = JSON.stringify({ key: "slot", kind: "round" });
   else delete store["xd.resume.v1"];
+  writeStore();
+}
+function writeStore() {
   if (host) send("store", { data: store });
   else
     try {
@@ -118,12 +132,14 @@ function persist() {
 }
 function state() {
   return {
-    score: game.score,
-    personalScore: ai ? 0 : game.score,
+    score: game.practice ? 0 : game.score,
+    personalScore: ai || game.practice ? 0 : game.score,
     best: book.best,
     round: game.n + 1,
     over: game.phase === "over",
-    label: tr("status", { n: game.combo, s: game.score }),
+    label: game.practice
+      ? practiceCount()
+      : tr("status", { n: game.combo, s: game.score }),
     audio: audio.ctx?.state || "none",
   };
 }
@@ -145,6 +161,7 @@ function layout() {
     pool.classList.remove("expanding");
   }
   page.classList.toggle("human", !ai);
+  page.classList.toggle("practice", game.practice);
   page.classList.toggle("narrow", tray.clientWidth < 298);
   page.classList.toggle("compact", $("#hud").clientWidth < 278);
   page.classList.toggle(
@@ -155,6 +172,14 @@ function layout() {
     "tight",
     page.clientHeight < 500 || tray.clientWidth < 270,
   );
+  if (game.practice) {
+    label(
+      $("#clock"),
+      page.classList.contains("compact") ? "∞" : tr("untimed"),
+    );
+    $("#clock").style.transform = "";
+    $("#track i").removeAttribute("style");
+  }
   scene.resize();
 }
 function label(el, s) {
@@ -169,18 +194,33 @@ function controls() {
   if (!game) return;
   document.title = tr("title");
   label($("#brand"), tr("title"));
-  $("#score").replaceChildren(
-    node("small", tr("score") + " "),
-    String(game.score),
-  );
+  const practice = game.practice,
+    modeBtn = $("#mode-btn");
+  modeBtn.hidden = ai;
+  modeBtn.disabled = !!game.auto || !game.active;
+  modeBtn.ariaLabel = tr(practice ? "practice" : "classic");
+  label(modeBtn, tr(practice ? "shortPractice" : "shortClassic") + " ▾");
+  if (practice) label($("#score"), practiceCount());
+  else
+    $("#score").replaceChildren(
+      node("small", tr("score") + " "),
+      String(game.score),
+    );
   label($("#combo"), game.combo + " " + tr("combo"));
-  label($("#undo"), tr("undo"));
+  const undo = tr("undo");
+  $("#undo").ariaLabel = undo;
+  label($("#undo"), undo.length > 6 ? "↶" : undo);
   $("#undo").disabled = !!game.auto || !game.active;
-  $("#hint").replaceChildren(tr("hint"), node("small", String(game.hints)));
+  const hintKey = practice ? (game.hinted ? "solve" : "reveal") : "hintTip";
+  $("#hint").replaceChildren(
+    tr(practice && game.hinted ? "solveShort" : "hint"),
+    node("small", practice ? "∞" : String(game.hints)),
+  );
   $("#hint").disabled =
-    !game.hints || game.hinted || !!game.auto || !game.active;
-  $("#hint").ariaLabel = tr("hintTip");
-  $("#hint").title = tr("hintTip");
+    (!practice && (!game.hints || game.hinted)) || !!game.auto || !game.active;
+  $("#hint").classList.toggle("solve", practice && game.hinted);
+  $("#hint").ariaLabel = tr(hintKey);
+  $("#hint").title = tr(hintKey);
   const note = loadingResume
     ? "loading"
     : game.auto
@@ -190,10 +230,17 @@ function controls() {
         : preserveSlot && !ai
           ? "kept"
           : "help";
-  $("#cue").replaceChildren(
-    node("b", tr("same", { p: game.tail.last })),
-    tr(note),
-  );
+  $("#cue").dir = i18n.dir;
+  $("#slots").classList.toggle("retry", game.phase === "retry");
+  if (game.retry)
+    $("#cue").replaceChildren(tr(game.retry) + " · " + tr("tryAgain"));
+  else if (practice && game.hinted && !game.auto)
+    $("#cue").replaceChildren(node("b", game.main.w), game.main.p);
+  else
+    $("#cue").replaceChildren(
+      node("b", tr("same", { p: game.tail.last })),
+      tr(note),
+    );
   const x = game.tail;
   label($("#word"), "【" + x.w + "】");
   label($("#pinyin"), x.p);
@@ -222,7 +269,7 @@ function controls() {
     );
     expanding = grow ? performance.now() + 240 : 0;
   }
-  const hinted = game.hinted ? game.target : [];
+  const hinted = game.hinted ? game.target || [] : [];
   [...slots.children].forEach((el, i) => {
     label(el, game.phase === "breaking" ? "" : game.pool[game.picks[i]] || "");
     el.ariaLabel = tr("slot") + " " + (i + 1) + " " + el.textContent;
@@ -245,14 +292,16 @@ function controls() {
   $("#tray").style.visibility = game.phase === "over" ? "hidden" : "";
   scene.layout();
 }
+const clockLabel = $("#clock"),
+  trackInk = $("#track i");
 function clock() {
+  if (game.practice) return;
   const t = game.time;
-  label($("#clock"), t.toFixed(1) + tr("timer"));
-  $("#clock").style.transform =
+  label(clockLabel, t.toFixed(1) + tr("timer"));
+  clockLabel.style.transform =
     t <= 3 ? "translateX(" + 2 * Math.sin(t * 45) + "px)" : "";
-  const bar = $("#track i");
-  bar.style.transform = "scaleX(" + t / game.max + ")";
-  bar.style.background = t <= 3 ? "#c13423" : "";
+  trackInk.style.transform = "scaleX(" + t / game.max + ")";
+  trackInk.style.background = t <= 3 ? "#c13423" : "";
 }
 function panel(which, refreshBoard = true) {
   const prevPopup = popup,
@@ -263,13 +312,18 @@ function panel(which, refreshBoard = true) {
     focusDo = activeBtn?.dataset.do,
     focusI = activeBtn?.dataset.i;
   popup = which;
-  game.paused = which === "detail";
+  game.paused = !!which && game.phase === "play";
+  $("#page").inert = !!which;
+  sync();
   const veil = $("#veil"),
     el = $("#panel");
   veil.hidden = !which;
   veil.className = which;
   el.replaceChildren();
-  if (!which) return;
+  if (!which) {
+    return;
+  }
+  if (which !== prevPopup) el.scrollTop = 0;
   const restoreFocus = () => {
     if (!focusDo) return;
     const sel =
@@ -277,9 +331,7 @@ function panel(which, refreshBoard = true) {
         ? `#panel [data-do="${focusDo}"][data-i="${focusI}"]`
         : `#panel [data-do="${focusDo}"]`;
     const target =
-      $(sel) ||
-      $('#panel .board-tabs .active') ||
-      $('#panel nav button');
+      $(sel) || $("#panel .board-tabs .active") || $("#panel nav button");
     target?.focus({ preventScroll: true });
   };
   function button(k, title = tr(k), id) {
@@ -290,6 +342,59 @@ function panel(which, refreshBoard = true) {
   }
   const list = node("section");
   list.className = "list";
+  function starButton(id) {
+    const marked = book.stars.includes(id),
+      star = button("star", marked ? "★" : "☆", id);
+    star.ariaLabel = tr(marked ? "unstar" : "star");
+    return star;
+  }
+  if (which === "desk") {
+    const modes = node("div"),
+      switches = node("div");
+    modes.className = "modes";
+    switches.className = "switches";
+    for (const k of ["classic", "practice"]) {
+      const card = button(k);
+      card.setAttribute(
+        "aria-pressed",
+        String(game.practice === (k === "practice")),
+      );
+      card.append(
+        node(
+          "small",
+          tr(
+            k === "practice"
+              ? "untimed"
+              : book.slot || parked
+                ? "saved"
+                : "timed",
+          ),
+        ),
+      );
+      modes.append(card);
+    }
+    for (const k of ["ambience", "sfx"]) {
+      const toggle = button(k);
+      toggle.setAttribute("role", "switch");
+      toggle.setAttribute("aria-checked", String(book.audioPrefs[k]));
+      toggle.disabled = muted;
+      switches.append(toggle);
+    }
+    el.append(modes, switches);
+    if (muted) el.append(node("p", tr("muted")));
+    el.append(
+      game.practice
+        ? node(
+            "nav",
+            button("summary", tr("practiceScroll")),
+            button("restart", tr("againPractice")),
+            button("resume", tr("continuePractice")),
+          )
+        : node("nav", button("resume", tr("continueGame"))),
+    );
+    restoreFocus();
+    return;
+  }
   if (which === "detail") {
     const x = game.tail;
     list.append(node("p", x.d), node("p", tr("source") + " · " + x.s));
@@ -395,7 +500,18 @@ function panel(which, refreshBoard = true) {
             x.t === category),
       )
     : game.chain.slice().reverse();
-  el.append(node("h2", tr(atlas ? "book" : "scroll")));
+  const heading = node(
+    "h2",
+    tr(atlas ? "book" : game.practice ? "practiceScroll" : "scroll"),
+  );
+  if (atlas || game.practice) el.append(heading);
+  else {
+    const train = button("practice", tr("tryPractice"));
+    if (train.textContent.length > 7) train.className = "long";
+    const title = node("div", heading, train);
+    title.className = "report-title";
+    el.append(title);
+  }
   if (atlas) {
     const filters = node("div");
     filters.className = "filters";
@@ -417,6 +533,14 @@ function panel(which, refreshBoard = true) {
       filters.append(b);
     }
     el.append(filters);
+  } else if (game.practice) {
+    el.append(
+      node(
+        "p",
+        (game.reason === "complete" ? tr("complete") + " · " : "") +
+          tr("practiceStats", { n: game.n - game.assisted, a: game.assisted }),
+      ),
+    );
   } else {
     const parts = [
       tr(game.reason),
@@ -425,12 +549,49 @@ function panel(which, refreshBoard = true) {
       tr("best") + " " + book.best,
     ];
     el.append(node("p", parts.join(" · ")));
+    const miss = game.miss;
+    if (miss?.answer && game.reason !== "complete") {
+      const { prev, answer: x, match } = miss;
+      const card = node("section"),
+        body = button("expand", ""),
+        seal = node("strong", x.w[0]),
+        pair = node(
+          "span",
+          prev.w[3] + " (" + prev.last + ") → ",
+          seal,
+          " (" + x.first + ")",
+        ),
+        row = node(
+          "span",
+          node("b", tr("example")),
+          pair,
+          node("small", tr("match" + match)),
+        ),
+        word = node(
+          "span",
+          node("b", x.w[0]),
+          x.w.slice(1),
+          " ",
+          node("em", x.p),
+        ),
+        brief = node("span", node("span", x.b), node("i", "▾")),
+        detail = node("span", x.d + " · " + tr("source") + " · " + x.s);
+      card.className = "miss-card";
+      row.className = "echo";
+      pair.dir = word.dir = "ltr";
+      seal.className = match;
+      word.className = "answer";
+      brief.className = "brief";
+      detail.className = "full";
+      body.setAttribute("aria-expanded", String(missExpanded));
+      body.append(row, word, brief, detail);
+      card.append(body);
+      if (book.has(x.id)) card.append(starButton(x.id));
+      el.append(card);
+    }
   }
   if (!rows.length) list.textContent = tr("empty");
   for (const x of rows) {
-    const marked = book.stars.includes(x.id),
-      star = button("star", marked ? "★" : "☆", x.id);
-    star.ariaLabel = tr(marked ? "unstar" : "star");
     const name =
       (!atlas && game.roots.has(x.id) ? tr("wash") + " · " : "") + x.w;
     list.append(
@@ -443,15 +604,24 @@ function panel(which, refreshBoard = true) {
           node("em", x.p),
           node("small", x.d + " · " + x.s),
         ),
-        star,
+        ...(!game.practice && book.has(x.id) ? [starButton(x.id)] : []),
       ),
     );
   }
   el.append(
     list,
-    atlas
-      ? node("nav", button("back"), button("restart"))
-      : node("nav", button("book"), button("board"), button("restart")),
+    game.practice
+      ? node(
+          "nav",
+          button("classic"),
+          button("restart", tr("againPractice")),
+          ...(game.phase === "play"
+            ? [button("resume", tr("continuePractice"))]
+            : []),
+        )
+      : atlas
+        ? node("nav", button("back"), button("restart"))
+        : node("nav", button("book"), button("board"), button("restart")),
   );
   if (atlas)
     el.querySelector(".active").scrollIntoView({
@@ -460,16 +630,18 @@ function panel(which, refreshBoard = true) {
     });
   restoreFocus();
 }
-function start(recover = false) {
+function start(recover = false, practice = false) {
   last = performance.now();
-  const restored = recover && book.restore(db);
-  game = restored || new Round(db, seed(), book.stars, ai);
+  missExpanded = false;
+  const restored = recover && (parked || book.restore(db));
+  if (recover) parked = null;
+  game = restored || new Round(db, seed(), book.stars, ai, practice);
   // The wait belongs to this exact round. A failed transfer has no future callback.
-  const missing = recover && !restored && book.needsFull;
+  const missing = recover && book.needsFull;
   loadingResume =
     missing && (packState === "loading" || packState === "idle") ? game : null;
   if (recover) preserveSlot = !!missing;
-  else if (!ai && packState !== "failed") preserveSlot = false;
+  else if (!ai && !practice && packState !== "failed") preserveSlot = false;
   if (loadingResume && ready && packState === "idle") fetchPack();
   lastRunEntry = null;
   ghost = focus = -1;
@@ -479,10 +651,28 @@ function start(recover = false) {
   controls();
   layout();
   clock();
-  if (!ai && !loadingResume) {
+  if (!ai && !practice && !loadingResume) {
     book.unlock(game.tail.id);
     beginPlatformRun();
   } else cancelPlatformRun();
+}
+function changeMode(practice) {
+  if (game.practice === practice) {
+    panel("");
+    controls();
+    last = performance.now();
+    return;
+  }
+  if (practice) {
+    if (!loadingResume && game.phase === "play") {
+      persist();
+      // If a full-only slot is protected, keep its playable fallback in memory.
+      if (preserveSlot) parked = game;
+    }
+    cancelPlatformRun();
+    start(false, true);
+  } else start(true);
+  push();
 }
 function mode(next, restore = false) {
   if (!ready && !next) resume = restore;
@@ -491,8 +681,10 @@ function mode(next, restore = false) {
   ai = next;
   sync();
   if (!ready) return;
-  if (ai) start();
-  else if (restore) start(true);
+  if (ai) {
+    parked = null;
+    start();
+  } else if (restore) start(true);
   else {
     game = game.takeover();
     if (packState !== "failed") preserveSlot = false;
@@ -531,14 +723,15 @@ function tap(i, fromAuto = false) {
     fx = game.tap(i, fromAuto);
   if (!fx && before === game.picks.length) return;
   if (fx && rewards[fx.kind]) {
-    fresh = !ai && !book.has(fx.x.id);
+    fresh = !ai && !game.practice && !book.has(fx.x.id);
     focus = -1;
   }
   controls();
   if (!ai) scene.draw(game, 0, tr, ghost);
   audio.hit(before, fx?.kind);
+  if (fx && !game.active) sync();
   if (fx && rewards[fx.kind]) {
-    if (!ai) {
+    if (!ai && !game.practice) {
       book.unlock(fx.x.id);
       if (fx.kind !== "sound") {
         const gold = fx.kind === "gold";
@@ -553,7 +746,7 @@ function tap(i, fromAuto = false) {
     }
     persist();
   }
-  if (!ai && visit)
+  if (!ai && !game.practice && visit)
     send("activity", {
       visit,
       changed: true,
@@ -563,15 +756,36 @@ function tap(i, fromAuto = false) {
   if (fx) push();
 }
 function act(el) {
-  if (!el || !ready || !live() || ai || loadingResume) return;
+  if (!el || el.disabled || !ready || !live() || ai) return;
   const action = el.dataset.do,
     i = +el.dataset.i;
-  sync();
+  sync(true);
   if (popup) {
     if (!el.closest("#panel")) return;
     switch (action) {
+      case "practice":
+      case "classic":
+        changeMode(action === "practice");
+        break;
+      case "summary":
+        panel("report");
+        break;
+      case "ambience":
+      case "sfx":
+        if (muted) return;
+        book.audioPrefs[action] = !book.audioPrefs[action];
+        store.slot = book.savePrefs(store.slot);
+        writeStore();
+        el.setAttribute("aria-checked", String(book.audioPrefs[action]));
+        sync();
+        break;
+      case "expand":
+        missExpanded = !missExpanded;
+        el.setAttribute("aria-expanded", String(missExpanded));
+        break;
       case "resume":
         panel("");
+        controls();
         last = performance.now();
         break;
       case "book":
@@ -594,7 +808,7 @@ function act(el) {
         panel("report");
         break;
       case "star": {
-        book.unlock(i);
+        if (game.practice || !book.has(i)) return;
         book.star(i);
         persist();
         const active = book.stars.includes(i);
@@ -608,7 +822,7 @@ function act(el) {
         break;
       }
       case "restart":
-        start();
+        start(false, game.practice);
         persist();
         push();
         break;
@@ -616,9 +830,21 @@ function act(el) {
     return;
   }
   if (!game.active) return;
+  if (action === "desk" && !game.auto) {
+    if (!loadingResume) advance(performance.now());
+    if (game.active) {
+      clock();
+      panel("desk");
+    }
+    return;
+  }
+  if (loadingResume) return;
+  if (action === "hint" || action === "detail") {
+    advance(performance.now());
+    if (!game.active) return;
+  }
   if (action === "detail") {
     panel("detail");
-    controls();
     return;
   }
   if (game.auto) return;
@@ -629,6 +855,7 @@ function act(el) {
     if (game.hint()) {
       const first = game.pollAuto(0);
       if (first !== null) tap(first, true);
+      else controls();
       persist();
       return;
     }
@@ -638,45 +865,48 @@ function act(el) {
 addEventListener("click", (e) => act(e.target.closest("[data-do]")));
 for (const event of ["contextmenu", "dragstart", "selectstart"])
   addEventListener(event, (e) => e.preventDefault());
-addEventListener("keydown", (e) => {
-  if (
-    !ready ||
-    !live() ||
-    ai ||
-    loadingResume ||
-    e.metaKey ||
-    e.ctrlKey ||
-    e.altKey
-  )
-    return;
+function handleKey(e) {
+  if (!ready || !live() || ai || e.metaKey || e.ctrlKey || e.altKey) return;
   const key = { Space: " ", KeyZ: "z" }[e.code] || e.key || e.code;
   const delta = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[
     key
   ];
   if (!delta && ![" ", "Enter", "Backspace", "z", "Z"].includes(key)) return;
-  e.preventDefault();
+  e.preventDefault?.();
   if (e.repeat && !delta) return;
   if (popup) {
+    if (
+      (key === "Enter" || key === " ") &&
+      document.activeElement?.closest("#panel [data-do]")
+    ) {
+      act(document.activeElement);
+      return;
+    }
     if (key === "Enter") {
-      act($('#panel [data-do="restart"]') || $('#panel [data-do="resume"]'));
+      act($('#panel [data-do="resume"]') || $('#panel [data-do="restart"]'));
       return;
     }
     if (["Backspace", "z", "Z"].includes(key)) {
       act($('#panel [data-do="back"]') || $('#panel [data-do="resume"]'));
       return;
     }
-    const navs = [...document.querySelectorAll("#panel nav button, #panel .board-tabs button")];
+    const navs = [...document.querySelectorAll("#panel button:not(:disabled)")];
     if (delta && navs.length) {
       const cur = navs.indexOf(document.activeElement);
-      const next = (cur < 0 ? 0 : cur + Math.sign(delta) + navs.length) % navs.length;
+      const next =
+        (cur < 0 ? 0 : cur + Math.sign(delta) + navs.length) % navs.length;
       navs[next].focus();
-    } else if (key === " " && document.activeElement?.closest("#panel [data-do]")) {
-      act(document.activeElement);
     }
     return;
   }
-  if (!game.active || game.auto) return;
+  const focused = document.activeElement?.closest("#page button:focus-visible");
+  if (key === "Enter" || (key === " " && focused && focus < 0)) {
+    act(focused || $("#mode-btn"));
+    return;
+  }
+  if (!game.active || game.auto || loadingResume) return;
   if (delta) {
+    focused?.blur();
     const cols = getComputedStyle($("#pool")).gridTemplateColumns.split(
       " ",
     ).length;
@@ -684,11 +914,12 @@ addEventListener("keydown", (e) => {
     focus =
       ((focus < 0 ? 0 : focus) + move + game.pool.length) % game.pool.length;
   } else if (key === " ") {
-    sync();
+    sync(true);
     tap(Math.max(0, focus));
   } else if (["Backspace", "z", "Z"].includes(key)) game.undo();
   controls();
-});
+}
+addEventListener("keydown", handleKey);
 function demo(dt) {
   if (game.phase !== "play") return;
   wait -= dt;
@@ -704,7 +935,12 @@ function demo(dt) {
 }
 function update(now) {
   if (!live() || !ready) return;
+  const retrying = game.phase === "retry";
   const dt = advance(now);
+  if (retrying && game.active) {
+    controls();
+    sync();
+  }
   if (ai) demo(dt);
   else if (game.auto && game.active) {
     const next = game.pollAuto(dt);
@@ -715,24 +951,30 @@ function update(now) {
       start();
     } else if (!game.handled) {
       game.handled = true;
-      fresh = false;
-      if (game.reason === "timeout") audio.hit(0, "timeout");
-      if (game.combo >= 1) {
-        lastRunEntry = book.recordBoard(game.combo, game.playMs);
-        const rankScore = encodeRank(game.combo, game.playMs);
-        if (platformRun) {
-          const run = platformRun;
-          platformRun = null;
-          run.end({ score: rankScore });
+      sync();
+      if (!game.practice) {
+        fresh = false;
+        if (game.reason === "timeout") audio.hit(0, "timeout");
+        if (game.combo >= 1) {
+          lastRunEntry = book.recordBoard(game.combo, game.playMs);
+          const rankScore = encodeRank(game.combo, game.playMs);
+          if (platformRun) {
+            const run = platformRun;
+            platformRun = null;
+            run.end({ score: rankScore });
+          }
+        } else {
+          lastRunEntry = null;
+          cancelPlatformRun();
         }
+        persist();
+        controls();
+        push();
+        send("round", { score: game.score, visit, result: "lose" });
       } else {
-        lastRunEntry = null;
-        cancelPlatformRun();
+        controls();
+        push();
       }
-      persist();
-      controls();
-      push();
-      send("round", { score: game.score, visit, result: "lose" });
     }
     if (!ai && game.elapsed >= 600) panel("report");
   }
@@ -804,6 +1046,8 @@ addEventListener("message", (e) => {
       muted = !!m.muted;
       resume = !!m.resume;
       mode(m.mode !== "human", resume);
+      sync();
+      if (popup === "desk") panel("desk");
       if (ready) {
         layout();
         scene.draw(game, 0, tr, ghost);
@@ -830,14 +1074,16 @@ addEventListener("message", (e) => {
     case "mute":
       muted = !!m.muted;
       sync();
+      if (popup === "desk") panel("desk");
       break;
     case "unlock":
-      sync();
+      sync(true);
       break;
     case "restart":
       if (ready && ai) start();
       break;
     case "input":
+      if (m.ev?.type === "keydown") handleKey(m.ev);
       if (m.ev?.type === "tap")
         act(
           document
@@ -878,7 +1124,11 @@ async function fetchPack() {
     db = owner.pending;
     game.pending = db;
   }
-  if (loadingResume === game && !ai) start(true);
+  if (loadingResume === game && !ai && !game.practice) {
+    const desk = popup === "desk";
+    start(true);
+    if (desk) panel("desk");
+  }
 }
 async function boot() {
   const [rows] = await Promise.all([
@@ -905,7 +1155,8 @@ async function boot() {
   sync();
   schedule();
   send("ready", state());
-  if (!ai && !loadingResume) beginPlatformRun();
+  if (!ai && !game.practice && !loadingResume && !platformRun)
+    beginPlatformRun();
   setInterval(() => {
     if (live() && performance.now() - beat > 800) push();
   }, 850);

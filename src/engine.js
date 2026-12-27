@@ -110,7 +110,10 @@ function extra(pool, w) {
   return add;
 }
 export class Round {
-  constructor(db, seed, stars = [], demo = false) {
+  constructor(db, seed, stars = [], demo = false, practice = false) {
+    this.practice = practice;
+    this.assisted = 0;
+    this.miss = null;
     this.db = db;
     this.seed = seed;
     this.stars = stars;
@@ -150,7 +153,7 @@ export class Round {
     return this.phase === "play" && !this.paused;
   }
   get target() {
-    return indices(this.pool, this.main.w);
+    return this.main && indices(this.pool, this.main.w);
   }
   get n() {
     return this.chain.length - 1 - this.roots.size;
@@ -159,6 +162,30 @@ export class Round {
     return (this.db.sound.get(this.tail.z) || []).filter(
       (x) => !this.used.has(x.id) && indices(this.pool, x.w),
     );
+  }
+  freezeMiss(reason) {
+    if (this.practice || this.demo || this.miss || reason === "complete")
+      return;
+    const prev = this.tail;
+    const valid = (x) =>
+      x &&
+      this.db.id.get(x.id) === x &&
+      x.a === prev.z &&
+      !this.used.has(x.id) &&
+      indices(this.pool, x.w);
+    const rank = (x) => rewards[judge(prev, x, this.used)][0];
+    const answer = valid(this.main)
+      ? this.main
+      : this.legal
+          .filter(valid)
+          .sort((a, b) => rank(b) - rank(a) || a.id - b.id)[0];
+    this.miss = Object.freeze({
+      reason,
+      prev: Object.freeze({ ...prev }),
+      w: this.picks.map((i) => this.pool[i]).join(""),
+      answer: answer && Object.freeze({ ...answer }),
+      match: answer && judge(prev, answer, this.used),
+    });
   }
   deal(bonus = 0) {
     if (this.pending) {
@@ -243,18 +270,29 @@ export class Round {
       [pool[i], pool[j]] = [pool[j], pool[i]];
     }
     this.pool = pool;
+    this.retry = null;
     this.hinted = this.noCrit = false;
     this.auto = null;
     this.picks = [];
     this.time = this.max = limit(this.n) + bonus;
   }
   hint() {
-    if (!this.active || !this.hints || this.hinted || this.auto) return false;
+    if (
+      !this.active ||
+      this.auto ||
+      (!this.practice && (!this.hints || this.hinted))
+    )
+      return false;
     const target = this.target;
     if (!target || target.length !== 4) return false;
-    this.hinted = true;
-    this.hints--;
     this.picks = [];
+    this.retry = null;
+    if (this.practice && !this.hinted) {
+      this.hinted = true;
+      return true;
+    }
+    this.hinted = true;
+    if (!this.practice) this.hints--;
     this.noCrit = true;
     this.auto = { seq: target, next: 0, wait: 0 };
     return true;
@@ -279,6 +317,7 @@ export class Round {
       this.picks.includes(i)
     )
       return;
+    this.retry = null;
     this.picks.push(i);
     if (this.picks.length < 4) return;
     const w = this.picks.map((i) => this.pool[i]).join(""),
@@ -297,22 +336,34 @@ export class Round {
       old: x ? this.chain.findIndex((entry) => entry.id === x.id) : -1,
     });
     if (!rewards[kind]) {
+      if (this.practice) {
+        this.phase = "retry";
+        this.retry = kind;
+        this.delay = 220;
+        return fx;
+      }
+      this.freezeMiss(kind);
       this.phase = "breaking";
       this.delay = kind === "repeat" ? 650 : 205;
       return fx;
     }
-    fx.clutch = this.time <= 1.5;
+    fx.clutch = !this.practice && this.time <= 1.5;
     const [points, bonus] = rewards[kind];
-    this.score += points;
-    this.combo++;
-    if (this.combo % 10 === 0) this.hints++;
+    if (this.practice) {
+      if (this.hinted) this.assisted++;
+    } else {
+      this.score += points;
+      this.combo++;
+      if (this.combo % 10 === 0) this.hints++;
+    }
     this.chain.push(x);
     this.tail = x;
     this.used.add(x.id);
-    this.deal(bonus);
+    this.deal(this.practice ? 0 : bonus);
     return fx;
   }
   end(reason) {
+    this.freezeMiss(reason);
     this.phase = "over";
     this.reason = reason;
     this.elapsed = 0;
@@ -331,6 +382,15 @@ export class Round {
     if (this.phase === "breaking") {
       this.delay -= ms;
       if (this.delay <= 0) this.end(this.fx.kind);
+    } else if (this.phase === "retry") {
+      this.delay -= ms;
+      if (this.delay <= 0) {
+        this.picks = [];
+        this.phase = "play";
+        this.fx = null;
+      }
+    } else if (this.phase === "play" && this.practice) {
+      return ms;
     } else if (this.phase === "play") {
       if (!this.demo) this.playMs += ms;
       if (!this.auto) {
@@ -356,6 +416,7 @@ export class Round {
     this.auto = null;
     this.time = this.max = limit(this.n);
     this.hints = 2;
+    this.retry = null;
     this.hinted = this.noCrit = false;
     return this;
   }
@@ -466,8 +527,7 @@ export class Book {
               !uint(row[1], MAX_ELAPSED_DS)
             )
               return null;
-            const at =
-              Number.isSafeInteger(row[2]) && row[2] >= 0 ? row[2] : 0;
+            const at = Number.isSafeInteger(row[2]) && row[2] >= 0 ? row[2] : 0;
             return {
               completed: row[0],
               elapsedDs: row[1],
@@ -480,6 +540,10 @@ export class Book {
           .slice(0, 20)
       : [];
     this.slot = data?.resumeSlot;
+    this.audioPrefs = {
+      sfx: data?.audioPrefs?.sfx !== false,
+      ambience: data?.audioPrefs?.ambience !== false,
+    };
   }
   recordBoard(completed, playMs, at = Date.now()) {
     if (!Number.isInteger(completed) || completed < 1) return null;
@@ -505,6 +569,7 @@ export class Book {
     this.bits[i >> 3] |= 1 << (i & 7);
   }
   star(i) {
+    if (!uint(i) || !this.has(i)) return;
     const a = this.stars,
       j = a.indexOf(i);
     if (j >= 0) a.splice(j, 1);
@@ -514,8 +579,8 @@ export class Book {
     }
   }
   save(g, preserve = false) {
-    if (g.demo) return;
-    this.best = Math.max(this.best, g.score);
+    if (g.demo || g.practice) return;
+    if (!preserve) this.best = Math.max(this.best, g.score);
     if (!preserve)
       this.slot =
         g.phase === "play"
@@ -530,7 +595,7 @@ export class Book {
               time: g.time,
               max: g.max,
               tail: g.tail.id,
-              pool: g.pool,
+              pool: g.pool.slice(),
               main: g.main.id,
               hinted: g.hinted,
               noCrit: g.noCrit,
@@ -538,12 +603,21 @@ export class Book {
           : null;
     return JSON.stringify({
       v: 1,
+      audioPrefs: this.audioPrefs,
       best: this.best,
       unlockedBits: encode(this.bits),
       starredIds: this.stars,
       board: this.board.map((x) => [x.completed, x.elapsedDs, x.at]),
       resumeSlot: this.slot,
     });
+  }
+  savePrefs(raw) {
+    let data;
+    try {
+      data = JSON.parse(raw);
+    } catch {}
+    if (!data || typeof data !== "object" || Array.isArray(data)) data = {};
+    return JSON.stringify({ v: 1, ...data, audioPrefs: this.audioPrefs });
   }
   restore(db) {
     this.needsFull = false;

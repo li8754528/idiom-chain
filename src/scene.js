@@ -364,7 +364,10 @@ export class Scene {
       shake;
     const baseline = report
       ? rawBaseline
-      : Math.max(b.top + size * 0.55, Math.min(rawBaseline, b.bottom - needBelow));
+      : Math.max(
+          b.top + size * 0.55,
+          Math.min(rawBaseline, b.bottom - needBelow),
+        );
     const recent = g.chain.slice(-9);
     const sway = Math.sin(t) * w * 0.018;
     const path = (u) => [
@@ -622,12 +625,14 @@ export class Scene {
       );
       text(
         e,
-        tr(f.clutch ? "clutch" : f.kind) +
-          "  +" +
-          rewards[f.kind][0] +
-          (rewards[f.kind][1]
-            ? "  +" + rewards[f.kind][1] + tr("duration")
-            : ""),
+        g.practice
+          ? tr("match" + f.match)
+          : tr(f.clutch ? "clutch" : f.kind) +
+              "  +" +
+              rewards[f.kind][0] +
+              (rewards[f.kind][1]
+                ? "  +" + rewards[f.kind][1] + tr("duration")
+                : ""),
         h < 208 ? mid + w * 0.23 : mid,
         h < 208 ? y : y - 24,
         h < 208 ? Math.min(11, w * 0.041) : 15,
@@ -658,11 +663,13 @@ export class Scene {
       text(e, tr("wash"), mid, b.top + 17, 18, T.ink.accent);
       e.restore();
     }
-    if (g.phase === "breaking") {
+    if (g.phase === "breaking" || g.phase === "retry") {
       const p = this.slots[1],
         x = p.right,
         y = p.top + p.height / 2;
-      const u = clamp(age / (f.kind === "repeat" ? 650 : 205));
+      const u = clamp(
+        age / (g.practice ? 220 : f.kind === "repeat" ? 650 : 205),
+      );
       if (f.kind === "repeat") {
         const distant = g.chain.length - 1 - f.old > 8;
         const [ox, oy] = distant
@@ -681,14 +688,15 @@ export class Scene {
         e.fillRect(ox - 38, oy - 12, 76, 24);
         text(e, f.w, ox, oy, 16, "white");
       }
-      for (let i = 0; i < (this.low ? 31 : 58); i++)
-        dot(
-          e,
-          x + (r() - 0.5) * 180 * (1 + u),
-          y + (r() - 0.6) * 160 * u,
-          r() * 5 * (1 - u),
-          i % 3 ? T.ink.text : T.ink.accent,
-        );
+      if (!g.practice)
+        for (let i = 0; i < (this.low ? 31 : 58); i++)
+          dot(
+            e,
+            x + (r() - 0.5) * 180 * (1 + u),
+            y + (r() - 0.6) * 160 * u,
+            r() * 5 * (1 - u),
+            i % 3 ? T.ink.text : T.ink.accent,
+          );
     }
     if (!report) {
       this.cells.forEach((p, i) => {
@@ -706,7 +714,7 @@ export class Scene {
         }
       });
     }
-    if (g.time <= 3 && g.active) {
+    if (!g.practice && g.time <= 3 && g.active) {
       for (const x of [0, W])
         for (const y of [0, H]) {
           const grad = e.createRadialGradient(x, y, 0, x, y, 135);

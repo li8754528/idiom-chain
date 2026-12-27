@@ -221,7 +221,7 @@ try {
         );
         console.log("safe", width, height, right, count, bounds);
         if (right) await shot("narrow-" + width + "-" + count);
-        assert.equal(bounds.targets, count + 7);
+        assert.equal(bounds.targets, count + 8);
         assert.deepEqual(bounds.failures, []);
       }
     }

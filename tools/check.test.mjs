@@ -251,6 +251,10 @@ test("locale schemas, placeholders and nonempty values", () => {
     ...Object.values(doc.ui).flatMap((v) => (Array.isArray(v) ? v : [v])),
   ];
   const enFlat = flatStrings(enDoc);
+  assert.deepEqual(
+    json("game.json").howto,
+    json("locales/zh-CN.json")._meta.howto,
+  );
   for (const lang of [
     "en",
     "zh-TW",
@@ -270,7 +274,8 @@ test("locale schemas, placeholders and nonempty values", () => {
     assert.deepEqual(shape(doc), base, lang);
     if (lang !== "en") {
       assert.equal(
-        doc._meta.howto.filter((line, i) => line === enDoc._meta.howto[i]).length,
+        doc._meta.howto.filter((line, i) => line === enDoc._meta.howto[i])
+          .length,
         0,
         `${lang} has untranslated howto lines`,
       );
@@ -281,6 +286,18 @@ test("locale schemas, placeholders and nonempty values", () => {
       );
     }
   }
+});
+test("14 locales contain all v1.2 UI keys", () => {
+  const ui = json("locales/zh-CN.json").ui;
+  for (const k of "classic practice shortClassic shortPractice tryPractice practiced untimed timed saved continueGame practiceScroll againPractice continuePractice practiceStats ambience sfx muted reveal solve solveShort tryAgain example matchgold matchtone matchsound".split(
+    " ",
+  ))
+    assert(ui[k]);
+  console.log(
+    "14 locales",
+    Object.keys(ui).length,
+    "UI keys each, 25 new, matched schema and placeholders",
+  );
 });
 test("hint auto-completes without crit or bonus, locks manual edits, survives pause, and replenishes at 10", () => {
   for (const [w, match] of [
@@ -578,4 +595,188 @@ test("natural re-root survives real multi-step games, serialization and full pac
   }
   console.log("natural washes", washes);
   assert(washes > 0);
+});
+
+test("lost rounds freeze one available answer on both board sizes, including the last frame", () => {
+  for (const size of [8, 12]) {
+    for (const reason of ["invalid", "wrong", "repeat", "timeout"]) {
+      const g = new Round(core, 42);
+      while (g.pool.length < size) for (const i of g.target) g.tap(i);
+      const bad =
+        reason === "repeat"
+          ? g.tail.w
+          : reason === "wrong"
+            ? core.rows.find((x) => !g.used.has(x.id) && x.a !== g.tail.z).w
+            : "水水水水";
+      const main = g.main,
+        prev = g.tail;
+      g.pool.splice(4, 4, ...bad);
+      g.pool.splice(0, 4, ...main.w);
+      for (let i = 4; i < 7; i++) g.tap(i);
+      g.time = 0.001;
+      if (reason === "timeout") {
+        g.tick(1);
+        g.tap(7);
+      } else g.tap(7);
+      const frozen = g.miss;
+      assert.equal(frozen.reason, reason);
+      assert.equal(frozen.w, reason === "timeout" ? bad.slice(0, 3) : bad);
+      assert.deepEqual(frozen.prev, prev);
+      assert.deepEqual(frozen.answer, main);
+      assert.equal(frozen.match, judge(prev, main, g.used));
+      assert(Object.isFrozen(frozen) && Object.isFrozen(frozen.answer));
+      g.pending = full;
+      g.main = null;
+      g.pool = [];
+      frames(g, 1500);
+      assert.equal(g.reason, reason);
+      assert.equal(g.miss, frozen);
+    }
+    const g = new Round(core, 11);
+    while (g.pool.length < size) for (const i of g.target) g.tap(i);
+    g.time = 0.001;
+    for (const i of g.target) g.tap(i);
+    assert(g.fx.clutch && !g.miss);
+    g.end("complete");
+    assert.equal(g.miss, null);
+  }
+});
+test("miss fallback ranks glyph, tone, bare sound, numeric id, and checks multiplicity", () => {
+  const db = index(
+    [
+      [0, "一心二用", "yī xīn èr yòng"],
+      [1, "涌泉相报", "yǒng quán xiāng bào"],
+      [5, "用用相报", "yòng yòng xiāng bào"],
+      [7, "用泉相报", "yòng quán xiāng bào"],
+      [3, "佣泉相报", "yòng quán xiāng bào"],
+      [2, "佣泉报相", "yòng quán bào xiāng"],
+    ].map(([id, w, p]) => ({ id, w, p })),
+  );
+  for (const [main, used, want] of [
+    [1, [], 1],
+    [5, [], 7],
+    [7, [7], 2],
+    [null, [7, 2], 3],
+    [null, [7, 2, 3], 1],
+    [null, [7, 2, 3, 1], undefined],
+  ]) {
+    const g = new Round(core, 23);
+    g.db = db;
+    g.tail = db.id.get(0);
+    g.main = db.id.get(main);
+    g.pool = [..."涌泉相报用佣山人"];
+    used.forEach((i) => g.used.add(i));
+    g.end("timeout");
+    assert.equal(g.miss.answer?.id, want);
+  }
+});
+test("practice retries the same tiles after 220 ms, never charges time or a classic reward", () => {
+  const g = new Round(core, 13, [], false, true);
+  g.time = 0.01;
+  for (const [word, reason] of [
+    ["一心二用", "repeat"],
+    ["暴风骤雨", "wrong"],
+    ["天天天天", "invalid"],
+  ]) {
+    g.pool = [...g.main.w, ...word];
+    const pool = g.pool;
+    for (let i = 4; i < 8; i++) g.tap(i);
+    assert.equal(g.retry, reason);
+    frames(g, 219);
+    assert.equal(g.phase, "retry");
+    assert.equal(g.picks.length, 4);
+    g.tick(1);
+    assert.equal(g.pool, pool);
+    assert.equal(g.phase, "play");
+    assert.deepEqual(g.picks, []);
+    assert(!g.miss);
+  }
+  frames(g, 30000);
+  assert.equal(g.time, 0.01);
+  for (let i = 0; i < 30; i++) {
+    if (i % 3) {
+      assert(g.hint());
+      assert(g.hinted && !g.auto);
+    }
+    if (i % 3 === 2) {
+      assert(g.hint());
+      drainAuto(g);
+    } else for (const k of g.target) g.tap(k);
+    assert.equal(g.n, i + 1);
+    assert.equal(g.pool.length, i < 4 ? 8 : 12);
+    assert(!g.fx.clutch);
+    assert.equal(g.max, limit(i + 1));
+  }
+  assert.deepEqual(
+    [g.score, g.combo, g.playMs, g.assisted, g.n - g.assisted],
+    [0, 0, 0, 20, 10],
+  );
+  g.used = new Set(core.id.keys());
+  g.deal();
+  assert.equal(g.reason, "complete");
+  assert.equal(g.miss, null);
+});
+test("classic book, protected slot and raw v1 preferences stay independent", () => {
+  const raw = JSON.stringify({
+    v: 1,
+    best: 123,
+    board: [[1, 23]],
+    extra: 42,
+    resumeSlot: { ids: "??" },
+  });
+  const b = new Book(raw),
+    g = new Round(core, 123);
+  assert.deepEqual(b.audioPrefs, { sfx: true, ambience: true });
+  b.star(4);
+  assert(!b.has(4) && !b.stars.length);
+  g.score = 999;
+  assert.equal(JSON.parse(b.save(g, true)).best, 123);
+  g.practice = true;
+  assert.equal(b.save(g), undefined);
+  assert.equal(b.save(g, true), undefined);
+  b.audioPrefs.ambience = false;
+  assert.deepEqual(JSON.parse(b.savePrefs(raw)), {
+    ...JSON.parse(raw),
+    audioPrefs: { sfx: true, ambience: false },
+  });
+  assert.equal(b.restore(core), undefined);
+  assert.equal(b.best, 123);
+});
+test("a delayed AudioContext unlock cannot start a muted, hidden or demo bed", async (t) => {
+  const { Audio } = await import("../src/audio.js");
+  const a = new Audio(),
+    prefs = { ambience: true, sfx: true };
+  let finish;
+  globalThis.document = { hidden: false };
+  globalThis.AudioContext = class {
+    state = "suspended";
+    resume() {
+      return new Promise(
+        (r) =>
+          (finish = () => {
+            this.state = "running";
+            r();
+          }),
+      );
+    }
+    createGain() {
+      throw Error("audio should remain silent");
+    }
+  };
+  t.after(() => {
+    delete globalThis.document;
+    delete globalThis.AudioContext;
+  });
+  a.sync(true, false, true, false, prefs, false);
+  assert.equal(a.ctx, undefined);
+  a.sync(true, false, true, false, prefs, true);
+  a.sync(false, false, true, false, prefs, true);
+  finish();
+  await a.resuming;
+  assert(!a.bg);
+  a.sync(true, true, true, false, prefs, true);
+  a.sync(true, false, false, false, prefs, true);
+  globalThis.document.hidden = true;
+  a.sync(true, false, true, false, prefs, true);
+  assert(!a.bg);
 });

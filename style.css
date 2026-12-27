@@ -310,7 +310,7 @@ em {
   align-items: flex-end;
 }
 .report #panel {
-  max-height: 57%;
+  max-height: 64%;
 }
 #panel h2,
 #panel p {
@@ -605,11 +605,11 @@ main.compact #score {
   font-size: 17px;
 }
 main.shallow {
-  grid-template-rows: 34px minmax(0, 1fr) auto;
+  grid-template-rows: 44px minmax(0, 1fr) auto;
   gap: 2px;
 }
 main.shallow #hud {
-  height: 30px;
+  height: 38px;
 }
 main.shallow #tray {
   --size: 44px;
@@ -655,11 +655,11 @@ main.narrow.shallow #tray {
   #page {
     grid-template-columns: minmax(0, 1fr) 294px;
     column-gap: 6px;
-    grid-template-rows: 28px 1fr;
+    grid-template-rows: 44px 1fr;
     row-gap: 1px;
   }
   #page #hud {
-    height: 25px;
+    height: 38px;
     font-size: 11px;
   }
   #page #tray {
@@ -667,7 +667,7 @@ main.narrow.shallow #tray {
     flex-direction: column;
     --cell: 44px;
     --size: 44px;
-    gap: 6px;
+    gap: 4px;
     padding: 0;
     align-self: center;
   }
@@ -790,4 +790,320 @@ main.narrow #strip #pinyin {
 main.narrow #strip #fresh {
   font-size: 10px;
   margin-left: 2px;
+}
+
+/* Keep the mode tab clear of the host controls, including in RTL locales. */
+#page,
+#hud,
+#slots,
+#pool {
+  direction: ltr;
+}
+#hud {
+  container-type: inline-size;
+}
+#mode-btn,
+.report-title button {
+  flex: 0 0 44px;
+  height: 44px;
+  font-size: 12px;
+  line-height: 1.15;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--red);
+  background: #fff7e4;
+  color: var(--red);
+  border-radius: 6px;
+}
+#mode-btn {
+  position: relative;
+  top: 1px;
+  font-weight: bold;
+}
+#track {
+  margin-left: 98px;
+}
+#page:not(.human) #track {
+  margin-left: 0;
+}
+.practice #mode-btn,
+.practice #hint small,
+.modes button[aria-pressed="true"]:last-child {
+  color: var(--paper);
+  background: #2e6b5e;
+  border-color: #2e6b5e;
+}
+.practice #combo {
+  display: none;
+}
+.practice #score,
+.practice #clock {
+  font: bold clamp(13px, 3.7vw, 18px) var(--kai);
+  color: #2e6b5e;
+}
+.practice #track i {
+  background: #639f8e;
+}
+#page.compact.practice #score {
+  font-size: 13px;
+}
+#page.compact.practice #clock {
+  min-width: 18px;
+  font-size: 20px;
+}
+@container (max-width:220px) {
+  #combo {
+    display: none;
+  }
+  #page #score,
+  #page #clock {
+    font-size: 13px;
+  }
+}
+@container (max-width:165px) {
+  #page.compact.practice #score {
+    font-size: 11px;
+    white-space: normal;
+    text-align: center;
+  }
+  #page #clock,
+  #page #score {
+    font-size: 11px;
+    min-width: 0;
+  }
+}
+#hint,
+#undo {
+  overflow-wrap: anywhere;
+  line-height: 1.05;
+}
+:root:not(:lang(zh), :lang(ja)) #tools > button {
+  font-size: 11px;
+}
+#cue {
+  max-width: 100%;
+  text-align: center;
+}
+#slots.retry {
+  animation: retry 0.22s ease-in-out;
+}
+@keyframes retry {
+  25%,
+  75% {
+    transform: translateX(-3px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+}
+#panel button {
+  min-width: 44px;
+  min-height: 44px;
+  overflow-wrap: anywhere;
+}
+#panel nav button {
+  white-space: normal;
+  padding: 4px;
+  min-width: 44px;
+}
+#panel nav,
+.report-title,
+.miss-card,
+.modes,
+.switches {
+  flex-shrink: 0;
+}
+.modes,
+.switches {
+  display: flex;
+  gap: 8px;
+}
+.modes button,
+.switches button {
+  flex: 1;
+  padding: 8px 4px;
+  border: 1px solid #946b4577;
+  border-radius: 6px;
+  font-size: 16px;
+  font-weight: bold;
+}
+.modes button[aria-pressed="true"] {
+  background: var(--red);
+  color: var(--paper);
+}
+.modes small {
+  display: block;
+  margin-top: 4px;
+  font-weight: normal;
+  font-size: 12px;
+}
+.switches button {
+  font-size: 14px;
+  border: none;
+}
+.switches button:disabled {
+  opacity: 0.55;
+  filter: grayscale(1);
+}
+.switches button:after {
+  content: "";
+  display: block;
+  margin: 4px auto 0;
+  width: 34px;
+  height: 18px;
+  border-radius: 10px;
+  background: radial-gradient(circle at 9px 50%, #fff9ed 6px, transparent 7px)
+    #92826f;
+}
+.switches button[aria-checked="true"]:after {
+  background: radial-gradient(circle at 25px 50%, #fff9ed 6px, transparent 7px)
+    #2e6b5e;
+}
+.report-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.report-title h2 {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  overflow: hidden;
+}
+.report-title button {
+  font-size: 11px;
+  color: #2e6b5e;
+  border-color: #2e6b5e;
+}
+.miss-card {
+  background: rgba(231, 185, 72, 0.14);
+  border-left: 3px solid var(--red);
+  border-radius: 6px;
+  display: flex;
+  align-items: center;
+}
+.miss-card [data-do="star"] {
+  flex: none;
+  width: 44px;
+  height: 44px;
+  color: var(--red);
+  font-size: 23px;
+}
+.miss-card [data-do="expand"] {
+  padding: 6px 8px;
+  flex: 1;
+  text-align: start;
+  line-height: 1.4;
+  font-size: 13px;
+}
+.echo,
+.brief {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.echo {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  font-size: 12px;
+}
+.echo b,
+.answer b {
+  color: var(--red);
+}
+.echo strong {
+  display: inline-block;
+  line-height: 20px;
+  width: 20px;
+  text-align: center;
+  color: var(--paper);
+  background: var(--red);
+  border-radius: 3px;
+}
+.echo strong:not(.sound) {
+  outline: 1px solid #d4a359;
+  outline-offset: 1px;
+}
+.echo small {
+  color: #2e6b5e;
+  font-weight: bold;
+  font-size: 12px;
+}
+.answer {
+  display: block;
+  font-size: 17px;
+  margin: 3px 0;
+}
+.brief span {
+  flex: 1;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+.brief i {
+  color: var(--red);
+  font-style: normal;
+}
+.full {
+  display: none;
+  margin-top: 4px;
+  color: #654934;
+}
+[aria-expanded="true"] .full {
+  display: block;
+}
+[aria-expanded="true"] .brief i {
+  transform: rotate(180deg);
+}
+@media (max-height: 620px) {
+  .brief span {
+    -webkit-line-clamp: 1;
+  }
+  .miss-card [data-do="expand"] {
+    padding: 4px;
+  }
+  #panel p {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+}
+@media (max-width: 800px) and (orientation: landscape) {
+  .report #panel {
+    width: min(98%, 420px);
+  }
+}
+@media (max-height: 460px) {
+  #veil.report #panel {
+    max-height: 94%;
+  }
+}
+
+.report-title button.long {
+  font-size: 10px;
+  letter-spacing: -0.3px;
+}
+@media (max-height: 620px) and (orientation: portrait) {
+  #veil.report #panel {
+    width: 100%;
+    gap: 3px;
+    padding: 4px 6px;
+    border-width: 3px;
+  }
+  #veil.report #panel p {
+    font-size: 12px;
+    line-height: 1.2;
+  }
+  #veil.report .list {
+    min-height: 44px;
+  }
+  #veil.report .miss-card [data-do="expand"] {
+    line-height: 1.2;
+  }
+}
+
+:lang(zh) #hint.solve {
+  font-size: 11px;
+  text-wrap: balance;
 }
