@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import {
   Round,
   index,
@@ -235,6 +235,21 @@ test("compact book, previous versions, exact resume and clear", () => {
   g.end("timeout");
   assert.equal(JSON.parse(b.save(g)).resumeSlot, null);
 });
+test("TapTap Play howto has 2–4 nonempty strings in the manifest and every locale", () => {
+  function check(lines, path) {
+    assert(Array.isArray(lines), path);
+    assert(lines.length >= 2 && lines.length <= 4, path);
+    for (const line of lines)
+      assert(typeof line === "string" && line.trim().length > 0, path);
+  }
+  const howto = json("game.json").howto;
+  check(howto, "game.json");
+  for (const name of readdirSync("locales").filter((s) => s.endsWith(".json"))) {
+    const path = "locales/" + name;
+    check(json(path)._meta.howto, path);
+  }
+  assert.deepEqual(howto, json("locales/zh-CN.json")._meta.howto);
+});
 test("locale schemas, placeholders and nonempty values", () => {
   function shape(obj) {
     return typeof obj === "string"
@@ -251,10 +266,6 @@ test("locale schemas, placeholders and nonempty values", () => {
     ...Object.values(doc.ui).flatMap((v) => (Array.isArray(v) ? v : [v])),
   ];
   const enFlat = flatStrings(enDoc);
-  assert.deepEqual(
-    json("game.json").howto,
-    json("locales/zh-CN.json")._meta.howto,
-  );
   for (const lang of [
     "en",
     "zh-TW",

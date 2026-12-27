@@ -3,11 +3,10 @@
     "title": "Idiom-Kette",
     "desc": "Verbinde den letzten Laut und stemple vier Zeichen zu einem Tintendrachen.",
     "howto": [
-      "Beginne mit dem letzten Laut, unabhängig vom Ton",
-      "Wähle vier Zeichen der Reihe nach, tippe ein Feld zum Zurücknehmen oder Hilfe zum automatischen Lösen",
-      "Gleicher Ton oder gleiches Zeichen bringt Zusatzzeit; Fehler, Wiederholung oder Zeitablauf beendet die Runde",
-      "Pfeiltasten bewegen, Leertaste wählt, Rücktaste nimmt zurück und Eingabe startet neu",
-      "Modus antippen für Ton oder Üben ohne Zeitlimit. Hilfe zeigt eine Lösung, erneutes Tippen setzt sie ein"
+      "Beginne mit dem letzten Laut der vorigen Redewendung. Der Ton ist frei.",
+      "Tippe vier Zeichen der Reihe nach an. Ein Tipp auf ein Feld macht die Wahl rückgängig. Pfeile zum Bewegen, Leertaste zum Wählen, Rücktaste zum Löschen, Eingabe für Moduswahl oder Neustart.",
+      "Im klassischen Zeitspiel füllt Hilfe die Lösung aus. Gleicher Ton oder gleiches Zeichen bringt Extrapunkte und Zeit. Nach Fehler, Wiederholung oder Zeitablauf siehst du ein Beispiel.",
+      "Oben im Modusmenü kannst du Musik und Effekte ein- oder ausschalten oder ohne Zeitlimit üben. Beim Üben zeigt Hilfe eine Lösung an, ein zweiter Tipp trägt sie ein."
     ],
     "hint": "Letzten Laut verbinden",
     "tags": [

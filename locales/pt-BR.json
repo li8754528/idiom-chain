@@ -3,11 +3,10 @@
     "title": "Cadeia de Idiomas",
     "desc": "Combine o som final e carimbe quatro caracteres no dragão de tinta.",
     "howto": [
-      "Comece com o último som, em qualquer tom",
-      "Escolha quatro caracteres em ordem, toque no espaço para desfazer ou use Dica para completar",
-      "Combinar tom ou caractere dá tempo extra; erro, repetição ou tempo esgotado encerra a rodada",
-      "Setas movem, Espaço seleciona, Backspace desfaz e Enter reinicia",
-      "Toque no modo para ajustar o som ou praticar sem tempo. A dica revela uma resposta e o segundo toque a completa"
+      "Comece com o som final da expressão anterior, em qualquer tom.",
+      "Toque em quatro caracteres em ordem e em uma casa para desfazer. Use as setas para mover, Espaço para escolher, Backspace para desfazer e Enter para abrir os modos ou reiniciar.",
+      "No Clássico há limite de tempo e a Dica completa a resposta. Acertar o tom ou o caractere dá pontos e tempo extras. Ao errar, repetir ou ficar sem tempo, você verá um exemplo.",
+      "Na aba de modo no topo, ligue ou desligue a música e os efeitos ou pratique sem limite de tempo. Na prática, toque em Dica para ver uma resposta e de novo para preenchê-la."
     ],
     "hint": "Combine o som final",
     "tags": [

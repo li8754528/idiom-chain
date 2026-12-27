@@ -3,11 +3,10 @@
     "title": "Rantai Idiom",
     "desc": "Cocokkan bunyi akhir dan cap empat aksara membentuk naga tinta.",
     "howto": [
-      "Mulai dengan bunyi terakhir dalam nada apa pun",
-      "Pilih empat aksara berurutan, ketuk kotak untuk batal, atau ketuk Bantu untuk melengkapi otomatis",
-      "Nada atau aksara sama memberi waktu ekstra; salah, berulang, atau waktu habis mengakhiri ronde",
-      "Panah menggerakkan, Spasi memilih, Backspace membatalkan, dan Enter mengulang",
-      "Ketuk mode untuk suara atau latihan tanpa batas waktu. Bantuan menampilkan jawaban, ketuk lagi untuk mengisinya"
+      "Awali dengan bunyi terakhir idiom sebelumnya. Nadanya bebas.",
+      "Ketuk empat aksara secara berurutan. Ketuk kotak untuk membatalkan. Gunakan panah untuk bergerak, Spasi untuk memilih, Backspace untuk membatalkan dan Enter untuk membuka mode atau mengulang.",
+      "Mode Klasik dibatasi waktu. Bantu mengisi jawaban otomatis. Nada atau aksara yang sama memberi poin dan waktu ekstra. Jika salah, mengulang, atau kehabisan waktu, kamu akan melihat contoh jawaban.",
+      "Ketuk mode di atas untuk menyalakan atau mematikan musik dan efek suara atau berlatih tanpa batas waktu. Saat latihan, ketuk Bantu untuk melihat jawaban dan ketuk lagi untuk mengisinya."
     ],
     "hint": "Cocokkan bunyi akhir",
     "tags": [

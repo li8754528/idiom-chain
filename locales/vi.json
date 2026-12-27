@@ -3,11 +3,10 @@
     "title": "Nối Thành Ngữ",
     "desc": "Nối vần cuối và đóng dấu bốn chữ tạo nên rồng mực thủy mặc.",
     "howto": [
-      "Bắt đầu bằng âm cuối của câu trước, không phân biệt thanh điệu",
-      "Chọn lần lượt bốn chữ, chạm ô để hoàn tác hoặc chạm Gợi ý để tự hoàn thành",
-      "Trùng thanh điệu hoặc trùng chữ được cộng giờ; sai, lặp lại hoặc hết giờ sẽ kết thúc ván",
-      "Phím mũi tên di chuyển, Space chọn, Backspace hoàn tác và Enter chơi lại",
-      "Chạm chế độ để chỉnh âm hoặc tập không giới hạn giờ. Gợi ý hiện đáp án, chạm lần nữa để điền"
+      "Bắt đầu bằng âm cuối của thành ngữ trước, không cần trùng thanh điệu.",
+      "Chạm lần lượt bốn chữ, chạm ô để hoàn tác. Dùng phím mũi tên để di chuyển, Space để chọn, Backspace để hoàn tác và Enter để mở menu chế độ hoặc chơi lại.",
+      "Chế độ Cổ điển có giới hạn thời gian. Gợi ý tự điền đáp án. Trùng thanh hoặc chữ được cộng điểm và thời gian. Khi sai, lặp lại hoặc hết giờ, bạn sẽ thấy một đáp án mẫu.",
+      "Chạm chế độ ở thanh trên để bật tắt nhạc và hiệu ứng âm thanh hoặc luyện tập không giới hạn giờ. Khi tập, chạm Gợi ý để xem đáp án, chạm lần nữa để tự điền."
     ],
     "hint": "Nối vần cuối",
     "tags": [
